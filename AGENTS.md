@@ -18,3 +18,18 @@ This is a fork repo of https://github.com/antopolskiy/kanban-md
   project either way as this fork will be used for personal projects. This way
   we do not depend on the main project merging our changes. Might be worth adding the 
   branch to the commit so we can track them back from main.
+
+- Create those branches from the original project's main branch, not from this
+  fork's main, so PRs do not include the fork-only commits (AGENTS files, GitHub
+  workflows, `mise.toml`...):
+
+  ```bash
+  # once per clone
+  git remote add upstream https://github.com/antopolskiy/kanban-md.git
+
+  git fetch --no-tags upstream main
+  git switch --no-track -c feat/<name> upstream/main
+  ```
+
+  Before pushing, `git log upstream/main..HEAD` must list only the commits of the
+  feature. Changes that only concern this fork are committed directly to its main.
