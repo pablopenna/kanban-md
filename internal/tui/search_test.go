@@ -1,7 +1,11 @@
 package tui
 
 import (
+	"strings"
 	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/antopolskiy/kanban-md/internal/task"
 )
@@ -35,5 +39,49 @@ func TestSearchTitleOrIndividualTag(t *testing.T) {
 				t.Fatalf("matchesFilter(%q) = %v, want %v", tt.query, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestSearchShowsAllMatchesInScrolledColumns(t *testing.T) {
+	const perColumn = 20
+	var tasks []*task.Task
+	for id := 1; id <= 2*perColumn; id++ {
+		tk := &task.Task{ID: id, Status: dragStatusBacklog}
+		if id > perColumn {
+			tk.Status = dragStatusTodo
+		}
+		// Three matches per column, spread along it.
+		if id%7 == 1 {
+			tk.Tags = []string{"epic"}
+		}
+		tasks = append(tasks, tk)
+	}
+	b, _ := newWorkflowBoard(t, tasks)
+	b.Update(tea.WindowSizeMsg{Width: 200, Height: 24})
+
+	// Scroll both columns to the bottom; todo is left as the active one.
+	for col := range 2 {
+		b.selectTaskByID(b.columns[col].tasks[perColumn-1].ID)
+		if b.columns[col].scrollOff == 0 {
+			t.Fatalf("fixture did not scroll column %d", col)
+		}
+	}
+
+	workflowKey(b, "/")
+	for _, r := range "epic" {
+		workflowKey(b, string(r))
+	}
+
+	view := ansi.Strip(b.View())
+	for _, tk := range tasks {
+		if len(tk.Tags) > 0 && !strings.Contains(view, tk.Title) {
+			t.Errorf("matching task %q is not shown", tk.Title)
+		}
+	}
+	if strings.Contains(view, "more") {
+		t.Error("matches are hidden although they all fit")
+	}
+	if t.Failed() {
+		t.Log(view)
 	}
 }
