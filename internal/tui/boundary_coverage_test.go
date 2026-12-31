@@ -148,7 +148,7 @@ func TestBoundary_CurrentColumn_NoColumns(t *testing.T) {
 	// Create should be a no-op (currentColumn nil).
 	b = sendKey(b, "c")
 	v = b.View()
-	if containsStr(v, "Create task in") {
+	if containsStr(v, "Create task:") {
 		t.Error("expected no create dialog when there are no columns")
 	}
 
@@ -452,14 +452,14 @@ func TestBoundary_CreateFromEmptyColumn(t *testing.T) {
 	// Open create dialog.
 	b = sendKey(b, "c")
 	v := b.View()
-	if !containsStr(v, "Create task in todo") {
+	if !containsStr(v, "Status:         todo") {
 		t.Errorf("expected create dialog for 'todo' column, got:\n%s", v)
 	}
 
 	// Cancel.
 	b = sendSpecialKey(b, tea.KeyEscape)
 	v = b.View()
-	if containsStr(v, "Create task in") {
+	if containsStr(v, "Create task:") {
 		t.Error("expected board view after cancel")
 	}
 }
@@ -596,7 +596,7 @@ func TestBoundary_CtrlC_FromCreateView(t *testing.T) {
 	// Open create dialog.
 	b = sendKey(b, "c")
 	v := b.View()
-	if !containsStr(v, "Create task in") {
+	if !containsStr(v, "Create task:") {
 		t.Fatal("expected create dialog")
 	}
 
@@ -738,7 +738,7 @@ func TestBoundary_Create_BackspaceOnEmpty(t *testing.T) {
 	// Backspace on empty input should not panic.
 	b = sendSpecialKey(b, tea.KeyBackspace)
 	v := b.View()
-	if !containsStr(v, "Create task in") {
+	if !containsStr(v, "Create task:") {
 		t.Error("expected create dialog still showing after backspace on empty")
 	}
 }

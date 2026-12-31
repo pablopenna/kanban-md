@@ -29,6 +29,7 @@ type relationSpan struct {
 type detailDocument struct {
 	lines     []string
 	relations []relationSpan
+	focus     formFocus // focused field; only set while creating or editing
 }
 
 func (b *Board) activeTask(id int) *task.Task {
@@ -43,24 +44,72 @@ func (b *Board) activeTask(id int) *task.Task {
 	return nil
 }
 
+// detailDocument lays out the read-only details of t.
 func (b *Board) detailDocument(t *task.Task) detailDocument {
+	return b.taskDocument(t, false)
+}
+
+// taskDocument lays out a task: title, metadata, tags, priority, relations and
+// body. While editing, the form inputs take the place of the editable values so
+// that every field stays where the details show it. A task without an ID is
+// still being created.
+func (b *Board) taskDocument(t *task.Task, editing bool) detailDocument {
 	var doc detailDocument
-	header := fmt.Sprintf("Task #%d: %s", t.ID, t.Title)
 	bold := lipgloss.NewStyle().Bold(true)
-	for _, line := range wrapTitle(header, b.width, noLineLimit) {
-		doc.lines = append(doc.lines, bold.Render(line))
+	if editing {
+		b.appendTitleInput(&doc)
+	} else {
+		header := fmt.Sprintf("Task #%d: %s", t.ID, t.Title)
+		for _, line := range wrapTitle(header, b.width, noLineLimit) {
+			doc.lines = append(doc.lines, bold.Render(line))
+		}
+		doc.lines = append(doc.lines, strings.Repeat("─", min(lipgloss.Width(header), max(b.width, 0))))
 	}
-	doc.lines = append(doc.lines, strings.Repeat("─", min(lipgloss.Width(header), max(b.width, 0))), "")
-	doc.lines = append(doc.lines, detailLabelStyle.Render("Status:")+"  "+t.Status)
-	doc.lines = append(doc.lines, detailLabelStyle.Render("Priority:")+"  "+t.Priority)
+	doc.lines = append(doc.lines, "", detailLabelStyle.Render("Status:")+"  "+t.Status)
 	doc.lines = append(doc.lines, detailMetadataLines(t)...)
 	for _, line := range propertyDetailLines(t, b.cfg) {
 		doc.lines = append(doc.lines, strings.Split(ansi.Hardwrap(line, max(b.width, 1), true), "\n")...)
 	}
-	doc.lines = append(doc.lines, detailTimestampLines(t)...)
+	if t.ID != 0 {
+		doc.lines = append(doc.lines, detailTimestampLines(t)...)
+	}
+	if editing {
+		b.appendTagsInput(&doc)
+		b.appendPriorityInput(&doc)
+	} else {
+		tags := strings.Join(t.Tags, ", ")
+		if tags == "" {
+			tags = dimStyle.Render("--")
+		}
+		doc.lines = append(doc.lines,
+			detailLabelStyle.Render("Tags:")+"  "+tags,
+			detailLabelStyle.Render("Priority:")+"  "+t.Priority)
+	}
 	if t.Blocked {
 		doc.lines = append(doc.lines, "", errorStyle.Render("BLOCKED: "+t.BlockReason))
 	}
+	if t.ID != 0 {
+		b.appendRelations(&doc, t, editing)
+	}
+	if editing {
+		b.appendBodyInput(&doc)
+	} else if t.Body != "" {
+		doc.lines = append(doc.lines, "", bold.Render("Body"))
+		body := strings.Split(renderMarkdown(unescapeBody(t.Body), b.width), "\n")
+		// The markdown style starts with blank lines; keep the text under its
+		// heading, where the body input shows it.
+		for len(body) > 1 && strings.TrimSpace(ansi.Strip(body[0])) == "" {
+			body = body[1:]
+		}
+		doc.lines = append(doc.lines, body...)
+	}
+	return doc
+}
+
+// appendRelations adds the ancestors and children of t. They can be focused and
+// opened in the details, but are plain context while editing.
+func (b *Board) appendRelations(doc *detailDocument, t *task.Task, editing bool) {
+	bold := lipgloss.NewStyle().Bold(true)
 	if t.Parent != nil {
 		path := b.hierarchyIndex().ancestors(t)
 		doc.lines = append(doc.lines, "", bold.Render("Ancestry"))
@@ -69,7 +118,7 @@ func (b *Board) detailDocument(t *task.Task) detailDocument {
 		}
 		for _, ancestor := range path.tasks {
 			id := 0
-			if b.activeTask(ancestor.ID) != nil {
+			if !editing && b.activeTask(ancestor.ID) != nil {
 				id = ancestor.ID
 			}
 			doc.appendRelationRow(id, fmt.Sprintf("↑ #%d [%s] %s", ancestor.ID, ancestor.Status, ancestor.Title),
@@ -89,7 +138,7 @@ func (b *Board) detailDocument(t *task.Task) detailDocument {
 			id := child.ID
 			// A malformed cycle can put one task in both the ancestor path and
 			// direct children. Keep the row, with one focus stop per task ID.
-			if doc.relation(id) != nil {
+			if editing || doc.relation(id) != nil {
 				id = 0
 			}
 			text := fmt.Sprintf("%s #%d [%s] %s", branch, child.ID, child.Status, child.Title)
@@ -100,11 +149,6 @@ func (b *Board) detailDocument(t *task.Task) detailDocument {
 				b.width, b.detailFocusID)
 		}
 	}
-	if t.Body != "" {
-		doc.lines = append(doc.lines, "")
-		doc.lines = append(doc.lines, strings.Split(renderMarkdown(unescapeBody(t.Body), b.width), "\n")...)
-	}
-	return doc
 }
 
 func (d *detailDocument) appendRelationRow(id int, text string, width, focusID int) {
