@@ -3,10 +3,12 @@ package tui_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/antopolskiy/kanban-md/internal/config"
 	"github.com/antopolskiy/kanban-md/internal/task"
@@ -135,7 +137,7 @@ func TestCreate_FullWizardCreatesTask(t *testing.T) {
 
 	// Step 1: Title.
 	v := b.View()
-	if !containsStr(v, "Step 1/4: Title") {
+	if !containsStr(v, "▸ Title") {
 		t.Fatal("expected step 1 (Title)")
 	}
 	b = typeText(b, "Wizard task")
@@ -143,7 +145,7 @@ func TestCreate_FullWizardCreatesTask(t *testing.T) {
 
 	// Step 2: Body.
 	v = b.View()
-	if !containsStr(v, "Step 2/4: Body") {
+	if !containsStr(v, "▸ Body") {
 		t.Fatal("expected step 2 (Body)")
 	}
 	b = typeText(b, "Task description")
@@ -151,7 +153,7 @@ func TestCreate_FullWizardCreatesTask(t *testing.T) {
 
 	// Step 3: Priority.
 	v = b.View()
-	if !containsStr(v, "Step 3/4: Priority") {
+	if !containsStr(v, "▸ Priority") {
 		t.Fatal("expected step 3 (Priority)")
 	}
 
@@ -160,7 +162,7 @@ func TestCreate_FullWizardCreatesTask(t *testing.T) {
 
 	// Step 4: Tags.
 	v = b.View()
-	if !containsStr(v, "Step 4/4: Tags") {
+	if !containsStr(v, "▸ Tags") {
 		t.Fatal("expected step 4 (Tags)")
 	}
 	b = typeText(b, "test,wizard")
@@ -197,7 +199,7 @@ func TestCreate_TabAdvancesToBodyStep(t *testing.T) {
 	b = sendSpecialKey(b, tea.KeyTab)
 
 	v := b.View()
-	if !containsStr(v, "Step 2/4: Body") {
+	if !containsStr(v, "▸ Body") {
 		t.Error("expected body step after Tab on title")
 	}
 }
@@ -322,7 +324,7 @@ func TestCreate_ShiftTabNavigatesBack(t *testing.T) {
 	b = sendSpecialKey(b, tea.KeyTab) // → body
 
 	v := b.View()
-	if !containsStr(v, "Step 2/4: Body") {
+	if !containsStr(v, "▸ Body") {
 		t.Fatal("expected body step")
 	}
 
@@ -331,7 +333,7 @@ func TestCreate_ShiftTabNavigatesBack(t *testing.T) {
 	b = m.(*tui.Board)
 
 	v = b.View()
-	if !containsStr(v, "Step 1/4: Title") {
+	if !containsStr(v, "▸ Title") {
 		t.Error("expected title step after shift+tab")
 	}
 	// Title should still be preserved.
@@ -349,7 +351,7 @@ func TestCreate_PrioritySelection(t *testing.T) {
 	b = sendSpecialKey(b, tea.KeyTab) // → priority
 
 	v := b.View()
-	if !containsStr(v, "Step 3/4: Priority") {
+	if !containsStr(v, "▸ Priority") {
 		t.Fatal("expected priority step")
 	}
 	// Should show priority options.
@@ -500,36 +502,95 @@ func TestCreate_EnterCreatesFromPriorityStep(t *testing.T) {
 	t.Error("task file not found")
 }
 
-func TestCreate_TabDoesNotAdvancePastLastStep(t *testing.T) {
+// formSections lists the create/edit form sections in display order.
+var formSections = []string{"Title", "Body", "Priority", "Tags"}
+
+func TestCreate_ShowsAllSectionsAndCyclesFocus(t *testing.T) {
 	b, _ := setupTestBoard(t)
-
 	b = sendKey(b, "c")
-	b = typeText(b, "Tab test")
-	b = sendSpecialKey(b, tea.KeyTab) // → body
-	b = sendSpecialKey(b, tea.KeyTab) // → priority
-	b = sendSpecialKey(b, tea.KeyTab) // → tags
-	b = sendSpecialKey(b, tea.KeyTab) // should stay on tags
 
-	v := b.View()
-	if !containsStr(v, "Step 4/4: Tags") {
-		t.Error("expected to stay on tags step after extra tab")
+	assertFocus := func(want string) {
+		t.Helper()
+		v := b.View()
+		for _, label := range formSections {
+			if !containsStr(v, label) {
+				t.Errorf("section %q is not visible while %q is focused", label, want)
+			}
+			if got := containsStr(v, "▸ "+label); got != (label == want) {
+				t.Errorf("section %q focused = %v, want focus on %q", label, got, want)
+			}
+		}
+	}
+
+	height := strings.Count(b.View(), "\n")
+	for _, want := range append(slices.Clone(formSections), formSections[0]) {
+		assertFocus(want)
+		if got := strings.Count(b.View(), "\n"); got != height {
+			t.Errorf("form height changed from %d to %d on %q", height, got, want)
+		}
+		b = sendSpecialKey(b, tea.KeyTab)
+	}
+	for _, want := range []string{"Body", "Title", "Tags", "Priority"} {
+		assertFocus(want)
+		b = sendSpecialKey(b, tea.KeyShiftTab)
 	}
 }
 
-func TestCreate_ShiftTabDoesNotGoPastFirstStep(t *testing.T) {
-	b, _ := setupTestBoard(t)
-
-	b = sendKey(b, "c")
-	b = typeText(b, "Back test")
-
-	// Shift+Tab on first step should stay on title.
-	m, _ := b.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
-	b = m.(*tui.Board)
-
-	v := b.View()
-	if !containsStr(v, "Step 1/4: Title") {
-		t.Error("expected to stay on title step after shift+tab")
+func TestCreate_FormFitsTerminal(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{
+		{Width: 120, Height: 40},
+		{Width: 80, Height: 24},
+		{Width: 60, Height: 16},
+		{Width: 40, Height: 20},
+		{Width: 30, Height: 10},
+		{Width: 24, Height: 8},
+	} {
+		b, _ := setupTestBoard(t)
+		b.Update(size)
+		b = sendKey(b, "c")
+		for _, label := range formSections {
+			v := b.View()
+			if !containsStr(v, "▸ "+label) {
+				t.Errorf("%dx%d: focused section %q is not visible:\n%s", size.Width, size.Height, label, v)
+			}
+			if got := lipgloss.Height(v); got > size.Height {
+				t.Errorf("%dx%d: %q form is %d lines tall", size.Width, size.Height, label, got)
+			}
+			if got := lipgloss.Width(v); got > size.Width {
+				t.Errorf("%dx%d: %q form is %d cells wide", size.Width, size.Height, label, got)
+			}
+			b = sendSpecialKey(b, tea.KeyTab)
+		}
 	}
+}
+
+func TestEdit_FocusingLongBodyShowsCursor(t *testing.T) {
+	b, cfg := setupTestBoard(t)
+	addLongBodyToTask(t, cfg, 1, 30)
+	b = sendKey(b, "r")
+	b = sendKey(b, "e")
+	b = sendSpecialKey(b, tea.KeyTab)
+	before := b.View()
+
+	// The cursor starts at the end of the body, so typing must not scroll it.
+	b = typeText(b, "~")
+	if after := strings.Replace(b.View(), "~", " ", 1); after != before {
+		t.Errorf("body scrolled on the first keypress\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+
+	b.Update(tea.WindowSizeMsg{Width: 80, Height: 16})
+	if !containsStr(b.View(), "~") {
+		t.Errorf("cursor line hidden after resize:\n%s", b.View())
+	}
+}
+
+func TestSnapshot_EditForm(t *testing.T) {
+	b, _ := setupTestBoard(t)
+	b.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	b = sendKey(b, "e")
+	b = sendSpecialKey(b, tea.KeyTab)
+	b = typeText(b, "Some details")
+	assertGolden(t, "edit_form", b.View())
 }
 
 func TestCreate_ConsistentHints(t *testing.T) {

@@ -20,7 +20,7 @@ func TestEdit_DialogOpensAndCloses(t *testing.T) {
 	if !containsStr(v, "Edit task #1") {
 		t.Fatalf("expected edit dialog, got:\n%s", v)
 	}
-	if !containsStr(v, "Step 1/4: Title") {
+	if !containsStr(v, "▸ Title") {
 		t.Fatal("expected title step in edit dialog")
 	}
 	if !containsStr(v, "enter:save") {
@@ -74,7 +74,7 @@ func TestEdit_PrefillsExistingFields(t *testing.T) {
 
 	b = sendSpecialKey(b, tea.KeyTab)
 	v = b.View()
-	if !containsStr(v, "> critical") {
+	if !containsStr(v, "● critical") {
 		t.Fatalf("expected critical priority selected, got:\n%s", v)
 	}
 

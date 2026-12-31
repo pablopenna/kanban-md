@@ -780,6 +780,8 @@ terminal-dependent; use the terminal's normal selection shortcut or omit
 | `S` | Reverse the sort direction |
 | `/` | Search/filter tasks live. Matches a case-insensitive substring of the title or any individual tag, not the body. Start with `#` for ticket IDs: `#12` prefix-matches IDs, `#12 ` exact-matches #12, and bare `#` matches all. `Enter` keeps the filter, `Esc` clears it |
 | `v` | In board mode, cycle exact hierarchy levels; session-only |
+| `Tab` / `Shift+Tab` while creating/editing | Cycle the focus through title, body, priority, and tags |
+| `←`/`→` or `↑`/`↓` on priority | Select the task priority |
 | `Tab` / `Shift+Tab` in details | Focus relations in reading order |
 | `Enter` in details | Open the focused relation |
 | `Esc` / `Backspace` in details | Go back one navigation step |

@@ -37,7 +37,7 @@ func TestE2E_TUI_TerminalImagePasteCopiesIntoBoard(t *testing.T) {
 	pasteTerminalImage(t, session, source)
 	session.typeText(" huh")
 	session.pressKeys("tab")
-	session.waitForOutput("Step 2/4")
+	session.waitForOutput("▸ Body")
 	session.typeText("Observed: ")
 	pasteTerminalImage(t, session, source)
 	if err := os.Remove(source); err != nil {
@@ -90,7 +90,7 @@ func checkImageReferenceLifecycle(t *testing.T, symlinked bool) {
 	session.typeText("Evidence ")
 	importTUIImage(t, session, source)
 	session.pressKeys("tab")
-	session.waitForOutput("Step 2/4")
+	session.waitForOutput("▸ Body")
 	session.typeText("See the screenshot: ")
 	importTUIImage(t, session, source)
 	session.pressKeys("enter")
