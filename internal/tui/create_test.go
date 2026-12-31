@@ -137,29 +137,35 @@ func TestCreate_FullWizardCreatesTask(t *testing.T) {
 	b = sendKey(b, "c")
 
 	// Step 1: Title.
-	if !formFocused(b.View(), "Title") {
+	if !formFocused(b.View(), sectionTitle) {
 		t.Fatal("expected step 1 (Title)")
 	}
 	b = typeText(b, "Wizard task")
+	b = sendSpecialKey(b, tea.KeyTab) // advance to status
+
+	// Step 2: Status, preselected from the column.
+	if !formFocused(b.View(), sectionStatus) {
+		t.Fatal("expected step 2 (Status)")
+	}
 	b = sendSpecialKey(b, tea.KeyTab) // advance to tags
 
-	// Step 2: Tags.
-	if !formFocused(b.View(), "Tags") {
-		t.Fatal("expected step 2 (Tags)")
+	// Step 3: Tags.
+	if !formFocused(b.View(), sectionTags) {
+		t.Fatal("expected step 3 (Tags)")
 	}
 	b = typeText(b, "test,wizard")
 	b = sendSpecialKey(b, tea.KeyTab) // advance to priority
 
-	// Step 3: Priority.
-	if !formFocused(b.View(), "Priority") {
-		t.Fatal("expected step 3 (Priority)")
+	// Step 4: Priority.
+	if !formFocused(b.View(), sectionPriority) {
+		t.Fatal("expected step 4 (Priority)")
 	}
 	b = sendKey(b, "j")               // move to next priority
 	b = sendSpecialKey(b, tea.KeyTab) // advance to body
 
-	// Step 4: Body.
+	// Step 5: Body.
 	if !formFocused(b.View(), sectionBody) {
-		t.Fatal("expected step 4 (Body)")
+		t.Fatal("expected step 5 (Body)")
 	}
 	b = typeText(b, "Task description")
 	b = sendSpecialKey(b, tea.KeyEnter) // create
@@ -187,7 +193,7 @@ func TestCreate_FullWizardCreatesTask(t *testing.T) {
 	}
 }
 
-func TestCreate_TabAdvancesToTagsStep(t *testing.T) {
+func TestCreate_TabAdvancesToStatusStep(t *testing.T) {
 	b, _ := setupTestBoard(t)
 
 	b = sendKey(b, "c")
@@ -195,8 +201,8 @@ func TestCreate_TabAdvancesToTagsStep(t *testing.T) {
 	b = sendSpecialKey(b, tea.KeyTab)
 
 	v := b.View()
-	if !formFocused(v, "Tags") {
-		t.Error("expected tags step after Tab on title")
+	if !formFocused(v, sectionStatus) {
+		t.Error("expected status step after Tab on title")
 	}
 }
 
@@ -317,11 +323,11 @@ func TestCreate_ShiftTabNavigatesBack(t *testing.T) {
 
 	b = sendKey(b, "c")
 	b = typeText(b, "Title")
-	b = sendSpecialKey(b, tea.KeyTab) // → tags
+	b = sendSpecialKey(b, tea.KeyTab) // → status
 
 	v := b.View()
-	if !formFocused(v, "Tags") {
-		t.Fatal("expected tags step")
+	if !formFocused(v, sectionStatus) {
+		t.Fatal("expected status step")
 	}
 
 	// Shift+Tab back to title.
@@ -329,7 +335,7 @@ func TestCreate_ShiftTabNavigatesBack(t *testing.T) {
 	b = m.(*tui.Board)
 
 	v = b.View()
-	if !formFocused(v, "Title") {
+	if !formFocused(v, sectionTitle) {
 		t.Error("expected title step after shift+tab")
 	}
 	// Title should still be preserved.
@@ -343,11 +349,12 @@ func TestCreate_PrioritySelection(t *testing.T) {
 
 	b = sendKey(b, "c")
 	b = typeText(b, "Priority test")
+	b = sendSpecialKey(b, tea.KeyTab) // → status
 	b = sendSpecialKey(b, tea.KeyTab) // → tags
 	b = sendSpecialKey(b, tea.KeyTab) // → priority
 
 	v := b.View()
-	if !formFocused(v, "Priority") {
+	if !formFocused(v, sectionPriority) {
 		t.Fatal("expected priority step")
 	}
 	// Should show priority options.
@@ -386,6 +393,7 @@ func TestCreate_FullWizardTaskHasCorrectFields(t *testing.T) {
 
 	// Title.
 	b = typeText(b, "Field test")
+	b = sendSpecialKey(b, tea.KeyTab) // → status
 	b = sendSpecialKey(b, tea.KeyTab) // → tags
 
 	// Tags.
@@ -468,6 +476,7 @@ func TestCreate_EnterCreatesFromPriorityStep(t *testing.T) {
 
 	b = sendKey(b, "c")
 	b = typeText(b, "Priority create")
+	b = sendSpecialKey(b, tea.KeyTab)   // → status
 	b = sendSpecialKey(b, tea.KeyTab)   // → tags
 	b = sendSpecialKey(b, tea.KeyTab)   // → priority
 	b = sendKey(b, "j")                 // select next priority
@@ -498,16 +507,23 @@ func TestCreate_EnterCreatesFromPriorityStep(t *testing.T) {
 	t.Error("task file not found")
 }
 
-const sectionBody = "Body"
+const (
+	sectionTitle    = "Title"
+	sectionTags     = "Tags"
+	sectionStatus   = "Status"
+	sectionPriority = "Priority"
+	sectionBody     = "Body"
+)
 
 // formSections lists the create/edit form sections in display order.
-var formSections = []string{"Title", "Tags", "Priority", sectionBody}
+var formSections = []string{sectionTitle, sectionStatus, sectionTags, sectionPriority, sectionBody}
 
 var formLabels = map[string]string{
-	"Title":     `(Create task|Edit task #\d+):`,
-	"Tags":      `Tags:`,
-	"Priority":  `Priority:`,
-	sectionBody: sectionBody,
+	sectionTitle:    `(Create task|Edit task #\d+):`,
+	sectionStatus:   `Status:`,
+	sectionTags:     `Tags:`,
+	sectionPriority: `Priority:`,
+	sectionBody:     sectionBody,
 }
 
 func formShows(view, section string) bool {
@@ -553,7 +569,7 @@ func TestCreate_ShowsAllSectionsAndCyclesFocus(t *testing.T) {
 		}
 		b = sendSpecialKey(b, tea.KeyTab)
 	}
-	for _, want := range []string{"Tags", "Title", sectionBody, "Priority"} {
+	for _, want := range []string{sectionStatus, sectionTitle, sectionBody, sectionPriority} {
 		assertFocus(want)
 		b = sendSpecialKey(b, tea.KeyShiftTab)
 	}

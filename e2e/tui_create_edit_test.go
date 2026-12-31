@@ -18,6 +18,8 @@ func TestE2E_TUI_CreateTask_KeyboardFlow(t *testing.T) {
 
 	session.typeText("Create task from TUI")
 	session.pressKeys("tab")
+	session.waitForOutput("Status:       ▸")
+	session.pressKeys("tab")
 	session.waitForOutput("Tags:         ▸")
 	session.typeText("e2e,ui,hotkeys")
 
@@ -72,7 +74,7 @@ func TestE2E_TUI_CreateTaskWithoutBody(t *testing.T) {
 	session.pressKeys("c")
 	session.waitForOutput("Create task:")
 	session.typeText("No body task")
-	session.pressKeys("tab", "tab", "tab")
+	session.pressKeys("tab", "tab", "tab", "tab")
 	session.pressKeys("enter")
 	session.waitForOutput(tuiBoardStatus)
 
@@ -154,6 +156,8 @@ func TestE2E_TUI_EditTask_KeyboardFlow(t *testing.T) {
 	session.pressBackspaceRunes(seed.Title)
 	session.typeText("Edited task from TUI")
 	session.pressKeys("tab")
+	session.waitForOutput("Status:       ▸")
+	session.pressKeys("l", "tab")
 	session.waitForOutput("Tags:         ▸")
 	session.pressBackspaceRunes(seed.Tags[0])
 	session.typeText("e2e,updated")

@@ -452,7 +452,7 @@ func TestBoundary_CreateFromEmptyColumn(t *testing.T) {
 	// Open create dialog.
 	b = sendKey(b, "c")
 	v := b.View()
-	if !containsStr(v, "Status:         todo") {
+	if !containsStr(v, "● todo") {
 		t.Errorf("expected create dialog for 'todo' column, got:\n%s", v)
 	}
 
