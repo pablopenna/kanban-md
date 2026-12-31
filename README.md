@@ -654,8 +654,9 @@ not which active relations you can open in details.
 
 Creating, viewing and editing a task share one layout: title, metadata, tags,
 priority, relations and body. Press `e` on the board or in details to edit the
-title, tags, priority and body in place; the other fields stay visible but are
-read-only. When you start from details, saving or cancelling returns to them.
+title, status, tags, priority and body in place; the other fields stay visible
+but are read-only. Changing the status follows the same WIP-limit and claim
+rules as moving the task. When you start from details, saving or cancelling returns to them.
 
 ### Explore task relations
 
@@ -782,8 +783,8 @@ terminal-dependent; use the terminal's normal selection shortcut or omit
 | `S` | Reverse the sort direction |
 | `/` | Search/filter tasks live. Matches a case-insensitive substring of the title or any individual tag, not the body. Start with `#` for ticket IDs: `#12` prefix-matches IDs, `#12 ` exact-matches #12, and bare `#` matches all. `Enter` keeps the filter, `Esc` clears it |
 | `v` | In board mode, cycle exact hierarchy levels; session-only |
-| `Tab` / `Shift+Tab` while creating/editing | Cycle the focus through title, tags, priority, and body |
-| `←`/`→` or `↑`/`↓` on priority | Select the task priority |
+| `Tab` / `Shift+Tab` while creating/editing | Cycle the focus through title, status, tags, priority, and body |
+| `←`/`→` or `↑`/`↓` on status/priority | Select the task status or priority |
 | `Tab` / `Shift+Tab` in details | Focus relations in reading order |
 | `Enter` in details | Open the focused relation |
 | `Esc` / `Backspace` in details | Go back one navigation step |

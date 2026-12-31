@@ -65,7 +65,12 @@ func (b *Board) taskDocument(t *task.Task, editing bool) detailDocument {
 		}
 		doc.lines = append(doc.lines, strings.Repeat("─", min(lipgloss.Width(header), max(b.width, 0))))
 	}
-	doc.lines = append(doc.lines, "", detailLabelStyle.Render("Status:")+"  "+t.Status)
+	doc.lines = append(doc.lines, "")
+	if editing {
+		b.appendStatusInput(&doc)
+	} else {
+		doc.lines = append(doc.lines, detailLabelStyle.Render("Status:")+"  "+t.Status)
+	}
 	doc.lines = append(doc.lines, detailMetadataLines(t)...)
 	for _, line := range propertyDetailLines(t, b.cfg) {
 		doc.lines = append(doc.lines, strings.Split(ansi.Hardwrap(line, max(b.width, 1), true), "\n")...)

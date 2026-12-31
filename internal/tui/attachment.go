@@ -84,7 +84,7 @@ func (b *Board) handleCreateAttachmentKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	}
 	switch msg.String() {
 	case keyCtrlV:
-		if b.createStep != stepPriority {
+		if b.createStep != stepPriority && b.createStep != stepStatus {
 			return b.pasteClipboard(images), true
 		}
 	case keyCtrlO:

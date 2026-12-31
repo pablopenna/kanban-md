@@ -69,10 +69,11 @@ const (
 
 	// Create/edit form sections, in display order.
 	stepTitle    = 0
-	stepTags     = 1
-	stepPriority = 2
-	stepBody     = 3
-	stepCount    = 4
+	stepStatus   = 1
+	stepTags     = 2
+	stepPriority = 3
+	stepBody     = 4
+	stepCount    = 5
 )
 
 // Board is the top-level bubbletea model.
@@ -131,8 +132,9 @@ type Board struct {
 	deleteTitle string
 
 	// Create/edit form.
-	createStatus      string // column where task will be created
-	createStep        int    // focused form section (0=title, 1=tags, 2=priority, 3=body)
+	createStatus      string // selected status
+	createOldStatus   string // status of the edited task before any selection
+	createStep        int    // focused form section (0=title, 1=status, 2=tags, 3=priority, 4=body)
 	createPriority    int    // index into cfg.Priorities
 	createIsEdit      bool
 	createEditID      int
@@ -602,6 +604,7 @@ func (b *Board) startEdit(t *task.Task) {
 	b.createEditTask = t
 	b.initCreateInputs()
 	b.createStatus = t.Status
+	b.createOldStatus = t.Status
 	b.createStep = stepTitle
 	b.createPriority = b.cfg.PriorityIndex(t.Priority)
 	if b.createPriority < 0 {
@@ -691,6 +694,8 @@ func (b *Board) handleCreateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch b.createStep {
 	case stepTitle:
 		return b.handleCreateTitle(msg)
+	case stepStatus:
+		return b.handleCreateStatus(msg)
 	case stepBody:
 		return b.handleCreateBody(msg)
 	case stepPriority:
@@ -717,17 +722,33 @@ func (b *Board) handleCreateBody(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (b *Board) handleCreatePriority(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "l", keyRight, "j", keyDown:
-		if b.createPriority < len(b.cfg.Priorities)-1 {
-			b.createPriority++
-		}
-	case "h", keyLeft, "k", keyUp:
-		if b.createPriority > 0 {
-			b.createPriority--
-		}
+	b.createPriority = selectOption(msg, b.createPriority, len(b.cfg.Priorities))
+	return b, nil
+}
+
+func (b *Board) handleCreateStatus(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	statuses := b.cfg.BoardStatuses()
+	// A status missing from the config stays as it is until another is selected.
+	if i := selectOption(msg, config.IndexOf(statuses, b.createStatus), len(statuses)); i >= 0 {
+		b.createStatus = statuses[i]
 	}
 	return b, nil
+}
+
+// selectOption returns the option selected after pressing a key on a list of
+// count options shown side by side.
+func selectOption(msg tea.KeyMsg, selected, count int) int {
+	switch msg.String() {
+	case "l", keyRight, "j", keyDown:
+		if selected < count-1 {
+			selected++
+		}
+	case "h", keyLeft, "k", keyUp:
+		if selected > 0 {
+			selected--
+		}
+	}
+	return selected
 }
 
 func (b *Board) handleCreateTags(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -854,6 +875,9 @@ func (b *Board) executeEdit() (tea.Model, tea.Cmd) {
 	priority := b.selectedCreatePriority()
 	tags := parseTagsCSV(b.createTagsInput.Value())
 	editID := b.createEditID
+	newStatus := b.createStatus
+	statusSelected := newStatus != b.createOldStatus
+	oldStatus := newStatus
 
 	_, editErr := board.Edit(b.cfg, editID, tuiClaimant(), false,
 		func(t *task.Task) (bool, error) {
@@ -861,17 +885,39 @@ func (b *Board) executeEdit() (tea.Model, tea.Cmd) {
 			t.Body = body
 			t.Priority = priority
 			t.Tags = tags
+			// Without a selection, keep a status changed elsewhere meanwhile.
+			if statusSelected && t.Status != newStatus {
+				oldStatus = t.Status
+				b.applyStatusChange(t, newStatus)
+			}
 			return true, nil // TUI edit always has changes (user confirmed)
 		}, b.now())
 	if editErr != nil {
 		b.err = fmt.Errorf("editing task #%d: %w", editID, editErr)
 		return b, nil
 	}
+	if oldStatus != newStatus {
+		board.LogMutation(b.cfg.Dir(), "move", editID, oldStatus+" -> "+newStatus)
+	}
 
 	b.loadTasks()
 	b.selectTaskByID(editID)
 	b.closeCreateWizard()
 	return b, nil
+}
+
+// applyStatusChange changes the status of t like a move on the board does:
+// lifecycle timestamps are updated and unclaimed tasks are claimed when the new
+// status requires it.
+func (b *Board) applyStatusChange(t *task.Task, status string) {
+	oldStatus := t.Status
+	t.Status = status
+	task.UpdateTimestamps(t, oldStatus, status, b.cfg)
+	if t.ClaimedBy == "" && b.cfg.StatusRequiresClaim(status) {
+		now := b.now()
+		t.ClaimedBy = tuiClaimant()
+		t.ClaimedAt = &now
+	}
 }
 
 func (b *Board) selectedCreatePriority() string {

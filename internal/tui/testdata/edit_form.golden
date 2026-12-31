@@ -1,7 +1,7 @@
 Edit task #1: │ Task A                                                          
 ────────────────────────────────────────────────────────────────────────────────
 
-Status:         backlog
+Status:       │ ● backlog   ○ todo   ○ in-progress   ○ review   ○ done
 Created:        0001-01-01 00:00
 Updated:        2026-01-15 10:00
 Tags:         │ (comma-separated)                                              

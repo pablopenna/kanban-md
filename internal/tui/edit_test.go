@@ -20,7 +20,7 @@ func TestEdit_DialogOpensAndCloses(t *testing.T) {
 	if !containsStr(v, "Edit task #1") {
 		t.Fatalf("expected edit dialog, got:\n%s", v)
 	}
-	if !formFocused(v, "Title") {
+	if !formFocused(v, sectionTitle) {
 		t.Fatal("expected title step in edit dialog")
 	}
 	if !containsStr(v, "enter:save") {
@@ -106,6 +106,9 @@ func TestEdit_FullWizardSavesUpdatedFields(t *testing.T) {
 	b = typeText(b, "Edited task")
 
 	b = sendSpecialKey(b, tea.KeyTab)
+	b = sendKey(b, "l") // backlog -> todo
+
+	b = sendSpecialKey(b, tea.KeyTab)
 	b = typeText(b, "ui,editing")
 
 	b = sendSpecialKey(b, tea.KeyTab)
@@ -126,6 +129,9 @@ func TestEdit_FullWizardSavesUpdatedFields(t *testing.T) {
 
 	if tk.Title != "Edited task" {
 		t.Errorf("title = %q, want %q", tk.Title, "Edited task")
+	}
+	if tk.Status != statusTodo {
+		t.Errorf("status = %q, want %q", tk.Status, statusTodo)
 	}
 	if tk.Body != "Updated body\n" {
 		t.Errorf("body = %q, want %q", tk.Body, "Updated body\\n")

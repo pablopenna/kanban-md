@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/antopolskiy/kanban-md/internal/config"
 	"github.com/antopolskiy/kanban-md/internal/task"
 )
 
@@ -66,6 +67,11 @@ func (b *Board) formTask() *task.Task {
 	}
 	if t := b.activeTask(b.createEditID); t != nil {
 		b.createEditTask = t
+		// Follow external moves until the user selects a status.
+		if b.createStatus == b.createOldStatus {
+			b.createStatus = t.Status
+			b.createOldStatus = t.Status
+		}
 	}
 	return b.createEditTask
 }
@@ -94,7 +100,7 @@ func (b *Board) createHint() string {
 		hint += "  ctrl+v:paste  ctrl+o:image"
 	case stepTags:
 		hint += "  ctrl+v:paste"
-	case stepPriority:
+	case stepStatus, stepPriority:
 		hint += "  ←/→:select"
 	}
 	return hint
@@ -135,13 +141,26 @@ func (b *Board) appendTitleInput(doc *detailDocument) {
 	doc.lines = append(doc.lines, strings.Repeat("─", max(b.width, 0)))
 }
 
+func (b *Board) appendStatusInput(doc *detailDocument) {
+	statuses := b.cfg.BoardStatuses()
+	b.appendField(doc, stepStatus, detailLabelStyle, "Status:", renderOptions(
+		statuses, config.IndexOf(statuses, b.createStatus), b.formValueWidth(detailLabelStyle.GetWidth()),
+		func(string) lipgloss.Style { return lipgloss.NewStyle() }))
+}
+
 func (b *Board) appendTagsInput(doc *detailDocument) {
 	b.appendField(doc, stepTags, detailLabelStyle, "Tags:", b.createTagsInput.View())
 }
 
 func (b *Board) appendPriorityInput(doc *detailDocument) {
-	b.appendField(doc, stepPriority, detailLabelStyle, "Priority:",
-		b.viewCreatePriority(b.formValueWidth(detailLabelStyle.GetWidth())))
+	b.appendField(doc, stepPriority, detailLabelStyle, "Priority:", renderOptions(
+		b.cfg.Priorities, b.createPriority, b.formValueWidth(detailLabelStyle.GetWidth()),
+		func(priority string) lipgloss.Style {
+			if style, ok := priorityStyles[priority]; ok {
+				return style
+			}
+			return dimStyle
+		}))
 }
 
 func (b *Board) appendBodyInput(doc *detailDocument) {
@@ -199,22 +218,18 @@ func formGutterMark(line int, focused bool) string {
 	}
 }
 
-// viewCreatePriority renders the priorities side by side, wrapping them when
-// they do not fit in width.
-func (b *Board) viewCreatePriority(width int) string {
+// renderOptions renders options side by side with the selected one marked,
+// wrapping them when they do not fit in width.
+func renderOptions(options []string, selected, width int, style func(string) lipgloss.Style) string {
 	const separator = "   "
 
 	var lines []string
-	for i, p := range b.cfg.Priorities {
-		pStyle, ok := priorityStyles[p]
-		if !ok {
-			pStyle = dimStyle
-		}
+	for i, option := range options {
 		marker := "○ "
-		if i == b.createPriority {
+		if i == selected {
 			marker = "● "
 		}
-		item := marker + pStyle.Render(truncateCells(p, width-lipgloss.Width(marker)))
+		item := marker + style(option).Render(truncateCells(option, width-lipgloss.Width(marker)))
 
 		last := len(lines) - 1
 		if last >= 0 && lipgloss.Width(lines[last]+separator+item) <= width {
