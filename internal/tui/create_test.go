@@ -3,6 +3,7 @@ package tui_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -21,14 +22,14 @@ func TestCreate_DialogOpensAndCloses(t *testing.T) {
 	// Press 'c' to open create dialog.
 	b = sendKey(b, "c")
 	v := b.View()
-	if !containsStr(v, "Create task in") {
+	if !containsStr(v, "Create task:") {
 		t.Error("expected create dialog, got:", v[:min(len(v), 200)])
 	}
 
 	// Press esc to cancel.
 	b = sendSpecialKey(b, tea.KeyEscape)
 	v = b.View()
-	if containsStr(v, "Create task in") {
+	if containsStr(v, "Create task:") {
 		t.Error("expected board view after esc, but create dialog is still showing")
 	}
 }
@@ -136,40 +137,35 @@ func TestCreate_FullWizardCreatesTask(t *testing.T) {
 	b = sendKey(b, "c")
 
 	// Step 1: Title.
-	v := b.View()
-	if !containsStr(v, "▸ Title") {
+	if !formFocused(b.View(), "Title") {
 		t.Fatal("expected step 1 (Title)")
 	}
 	b = typeText(b, "Wizard task")
-	b = sendSpecialKey(b, tea.KeyTab) // advance to body
+	b = sendSpecialKey(b, tea.KeyTab) // advance to tags
 
-	// Step 2: Body.
-	v = b.View()
-	if !containsStr(v, "▸ Body") {
-		t.Fatal("expected step 2 (Body)")
+	// Step 2: Tags.
+	if !formFocused(b.View(), "Tags") {
+		t.Fatal("expected step 2 (Tags)")
 	}
-	b = typeText(b, "Task description")
+	b = typeText(b, "test,wizard")
 	b = sendSpecialKey(b, tea.KeyTab) // advance to priority
 
 	// Step 3: Priority.
-	v = b.View()
-	if !containsStr(v, "▸ Priority") {
+	if !formFocused(b.View(), "Priority") {
 		t.Fatal("expected step 3 (Priority)")
 	}
-
 	b = sendKey(b, "j")               // move to next priority
-	b = sendSpecialKey(b, tea.KeyTab) // advance to tags
+	b = sendSpecialKey(b, tea.KeyTab) // advance to body
 
-	// Step 4: Tags.
-	v = b.View()
-	if !containsStr(v, "▸ Tags") {
-		t.Fatal("expected step 4 (Tags)")
+	// Step 4: Body.
+	if !formFocused(b.View(), sectionBody) {
+		t.Fatal("expected step 4 (Body)")
 	}
-	b = typeText(b, "test,wizard")
+	b = typeText(b, "Task description")
 	b = sendSpecialKey(b, tea.KeyEnter) // create
 
 	// Board should show the new task.
-	v = b.View()
+	v := b.View()
 	if !containsStr(v, "Wizard task") {
 		t.Error("expected new task in board view")
 	}
@@ -191,7 +187,7 @@ func TestCreate_FullWizardCreatesTask(t *testing.T) {
 	}
 }
 
-func TestCreate_TabAdvancesToBodyStep(t *testing.T) {
+func TestCreate_TabAdvancesToTagsStep(t *testing.T) {
 	b, _ := setupTestBoard(t)
 
 	b = sendKey(b, "c")
@@ -199,8 +195,8 @@ func TestCreate_TabAdvancesToBodyStep(t *testing.T) {
 	b = sendSpecialKey(b, tea.KeyTab)
 
 	v := b.View()
-	if !containsStr(v, "▸ Body") {
-		t.Error("expected body step after Tab on title")
+	if !formFocused(v, "Tags") {
+		t.Error("expected tags step after Tab on title")
 	}
 }
 
@@ -215,7 +211,7 @@ func TestCreate_EmptyTitleCancels(t *testing.T) {
 
 	// Should be back at board with no new task.
 	v := b.View()
-	if containsStr(v, "Create task in") {
+	if containsStr(v, "Create task:") {
 		t.Error("expected board view after empty enter")
 	}
 
@@ -285,7 +281,7 @@ func TestCreate_BodyInputWraps(t *testing.T) {
 	b, cfg := setupTestBoard(t)
 	b = sendKey(b, "c")
 	b = typeText(b, "Body wrap test")
-	b = sendSpecialKey(b, tea.KeyTab)
+	b = focusBody(b)
 	b = typeText(b, "Body text should display across a narrow textarea")
 
 	_, _ = b.Update(tea.KeyMsg{Type: tea.KeyEnter})
@@ -321,11 +317,11 @@ func TestCreate_ShiftTabNavigatesBack(t *testing.T) {
 
 	b = sendKey(b, "c")
 	b = typeText(b, "Title")
-	b = sendSpecialKey(b, tea.KeyTab) // → body
+	b = sendSpecialKey(b, tea.KeyTab) // → tags
 
 	v := b.View()
-	if !containsStr(v, "▸ Body") {
-		t.Fatal("expected body step")
+	if !formFocused(v, "Tags") {
+		t.Fatal("expected tags step")
 	}
 
 	// Shift+Tab back to title.
@@ -333,7 +329,7 @@ func TestCreate_ShiftTabNavigatesBack(t *testing.T) {
 	b = m.(*tui.Board)
 
 	v = b.View()
-	if !containsStr(v, "▸ Title") {
+	if !formFocused(v, "Title") {
 		t.Error("expected title step after shift+tab")
 	}
 	// Title should still be preserved.
@@ -347,11 +343,11 @@ func TestCreate_PrioritySelection(t *testing.T) {
 
 	b = sendKey(b, "c")
 	b = typeText(b, "Priority test")
-	b = sendSpecialKey(b, tea.KeyTab) // → body
+	b = sendSpecialKey(b, tea.KeyTab) // → tags
 	b = sendSpecialKey(b, tea.KeyTab) // → priority
 
 	v := b.View()
-	if !containsStr(v, "▸ Priority") {
+	if !formFocused(v, "Priority") {
 		t.Fatal("expected priority step")
 	}
 	// Should show priority options.
@@ -370,11 +366,11 @@ func TestCreate_EscCancelsFromAnyStep(t *testing.T) {
 	// Open wizard, advance to body step, then cancel.
 	b = sendKey(b, "c")
 	b = typeText(b, "Cancel test")
-	b = sendSpecialKey(b, tea.KeyTab) // → body
+	b = focusBody(b)
 	b = sendSpecialKey(b, tea.KeyEscape)
 
 	v := b.View()
-	if containsStr(v, "Create task in") {
+	if containsStr(v, "Create task:") {
 		t.Error("expected board view after esc from body step")
 	}
 
@@ -390,18 +386,18 @@ func TestCreate_FullWizardTaskHasCorrectFields(t *testing.T) {
 
 	// Title.
 	b = typeText(b, "Field test")
-	b = sendSpecialKey(b, tea.KeyTab) // → body
-
-	// Body.
-	b = typeText(b, "Description here")
-	b = sendSpecialKey(b, tea.KeyTab) // → priority
-
-	// Priority: default is medium (index 1). Move down to high (index 2).
-	b = sendKey(b, "j")
 	b = sendSpecialKey(b, tea.KeyTab) // → tags
 
 	// Tags.
 	b = typeText(b, "backend, api")
+	b = sendSpecialKey(b, tea.KeyTab) // → priority
+
+	// Priority: default is medium (index 1). Move down to high (index 2).
+	b = sendKey(b, "j")
+	b = sendSpecialKey(b, tea.KeyTab) // → body
+
+	// Body.
+	b = typeText(b, "Description here")
 	_ = sendSpecialKey(b, tea.KeyEnter) // create
 
 	// Read the created task and verify fields.
@@ -438,7 +434,7 @@ func TestCreate_EnterCreatesFromBodyStep(t *testing.T) {
 
 	b = sendKey(b, "c")
 	b = typeText(b, "Quick create")
-	b = sendSpecialKey(b, tea.KeyTab) // → body
+	b = focusBody(b)
 	b = typeText(b, "Some body")
 	b = sendSpecialKey(b, tea.KeyEnter) // create from body step
 
@@ -472,7 +468,7 @@ func TestCreate_EnterCreatesFromPriorityStep(t *testing.T) {
 
 	b = sendKey(b, "c")
 	b = typeText(b, "Priority create")
-	b = sendSpecialKey(b, tea.KeyTab)   // → body
+	b = sendSpecialKey(b, tea.KeyTab)   // → tags
 	b = sendSpecialKey(b, tea.KeyTab)   // → priority
 	b = sendKey(b, "j")                 // select next priority
 	b = sendSpecialKey(b, tea.KeyEnter) // create from priority step
@@ -502,8 +498,35 @@ func TestCreate_EnterCreatesFromPriorityStep(t *testing.T) {
 	t.Error("task file not found")
 }
 
+const sectionBody = "Body"
+
 // formSections lists the create/edit form sections in display order.
-var formSections = []string{"Title", "Body", "Priority", "Tags"}
+var formSections = []string{"Title", "Tags", "Priority", sectionBody}
+
+var formLabels = map[string]string{
+	"Title":     `(Create task|Edit task #\d+):`,
+	"Tags":      `Tags:`,
+	"Priority":  `Priority:`,
+	sectionBody: sectionBody,
+}
+
+func formShows(view, section string) bool {
+	return regexp.MustCompile(formLabels[section]).MatchString(view)
+}
+
+// formFocused reports whether the focus arrow follows the label of a section,
+// either next to it or on the next line.
+func formFocused(view, section string) bool {
+	return regexp.MustCompile(formLabels[section] + `\s+▸`).MatchString(view)
+}
+
+// focusBody moves the focus from the title to the body.
+func focusBody(b *tui.Board) *tui.Board {
+	for range len(formSections) - 1 {
+		b = sendSpecialKey(b, tea.KeyTab)
+	}
+	return b
+}
 
 func TestCreate_ShowsAllSectionsAndCyclesFocus(t *testing.T) {
 	b, _ := setupTestBoard(t)
@@ -513,10 +536,10 @@ func TestCreate_ShowsAllSectionsAndCyclesFocus(t *testing.T) {
 		t.Helper()
 		v := b.View()
 		for _, label := range formSections {
-			if !containsStr(v, label) {
+			if !formShows(v, label) {
 				t.Errorf("section %q is not visible while %q is focused", label, want)
 			}
-			if got := containsStr(v, "▸ "+label); got != (label == want) {
+			if got := formFocused(v, label); got != (label == want) {
 				t.Errorf("section %q focused = %v, want focus on %q", label, got, want)
 			}
 		}
@@ -530,7 +553,7 @@ func TestCreate_ShowsAllSectionsAndCyclesFocus(t *testing.T) {
 		}
 		b = sendSpecialKey(b, tea.KeyTab)
 	}
-	for _, want := range []string{"Body", "Title", "Tags", "Priority"} {
+	for _, want := range []string{"Tags", "Title", sectionBody, "Priority"} {
 		assertFocus(want)
 		b = sendSpecialKey(b, tea.KeyShiftTab)
 	}
@@ -550,7 +573,7 @@ func TestCreate_FormFitsTerminal(t *testing.T) {
 		b = sendKey(b, "c")
 		for _, label := range formSections {
 			v := b.View()
-			if !containsStr(v, "▸ "+label) {
+			if !formFocused(v, label) {
 				t.Errorf("%dx%d: focused section %q is not visible:\n%s", size.Width, size.Height, label, v)
 			}
 			if got := lipgloss.Height(v); got > size.Height {
@@ -569,7 +592,7 @@ func TestEdit_FocusingLongBodyShowsCursor(t *testing.T) {
 	addLongBodyToTask(t, cfg, 1, 30)
 	b = sendKey(b, "r")
 	b = sendKey(b, "e")
-	b = sendSpecialKey(b, tea.KeyTab)
+	b = focusBody(b)
 	before := b.View()
 
 	// The cursor starts at the end of the body, so typing must not scroll it.
@@ -588,7 +611,7 @@ func TestSnapshot_EditForm(t *testing.T) {
 	b, _ := setupTestBoard(t)
 	b.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	b = sendKey(b, "e")
-	b = sendSpecialKey(b, tea.KeyTab)
+	b = focusBody(b)
 	b = typeText(b, "Some details")
 	assertGolden(t, "edit_form", b.View())
 }
@@ -609,37 +632,14 @@ func TestCreate_ConsistentHints(t *testing.T) {
 		t.Error("should not show 'alt+enter' hint")
 	}
 
-	// Body step.
-	b = sendSpecialKey(b, tea.KeyTab)
-	v = b.View()
-	if !containsStr(v, "tab:next") {
-		t.Error("expected 'tab:next' hint on body step")
-	}
-	if !containsStr(v, "enter:create") {
-		t.Error("expected 'enter:create' hint on body step")
-	}
-	if !containsStr(v, "shift+tab:back") {
-		t.Error("expected 'shift+tab:back' hint on body step")
-	}
-
-	// Priority step.
-	b = sendSpecialKey(b, tea.KeyTab)
-	v = b.View()
-	if !containsStr(v, "tab:next") {
-		t.Error("expected 'tab:next' hint on priority step")
-	}
-	if !containsStr(v, "enter:create") {
-		t.Error("expected 'enter:create' hint on priority step")
-	}
-
-	// Tags step.
-	b = sendSpecialKey(b, tea.KeyTab)
-	v = b.View()
-	if !containsStr(v, "enter:create") {
-		t.Error("expected 'enter:create' hint on tags step")
-	}
-	if !containsStr(v, "shift+tab:back") {
-		t.Error("expected 'shift+tab:back' hint on tags step")
+	for _, step := range formSections[1:] {
+		b = sendSpecialKey(b, tea.KeyTab)
+		v = b.View()
+		for _, hint := range []string{"tab:next", "shift+tab:back", "enter:create", "esc:cancel"} {
+			if !containsStr(v, hint) {
+				t.Errorf("expected %q hint on %s step", hint, step)
+			}
+		}
 	}
 }
 

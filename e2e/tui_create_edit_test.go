@@ -14,19 +14,19 @@ func TestE2E_TUI_CreateTask_KeyboardFlow(t *testing.T) {
 	session.waitForOutput(tuiBoardStatus)
 
 	session.pressKeys("c")
-	session.waitForOutput("Create task in")
+	session.waitForOutput("Create task:")
 
 	session.typeText("Create task from TUI")
 	session.pressKeys("tab")
-	session.waitForOutput("▸ Body")
-
-	session.typeText("Created from interactive hotkeys")
-	session.pressKeys("tab")
-	session.waitForOutput("▸ Priority")
-
-	session.pressKeys("tab")
-	session.waitForOutput("▸ Tags")
+	session.waitForOutput("Tags:         ▸")
 	session.typeText("e2e,ui,hotkeys")
+
+	session.pressKeys("tab")
+	session.waitForOutput("Priority:     ▸")
+
+	session.pressKeys("tab")
+	session.typeText("Created from interactive hotkeys")
+	session.waitForOutput("▸ Created from interactive hotkeys")
 	session.pressKeys("enter")
 	session.waitForOutput(tuiBoardStatus)
 
@@ -70,7 +70,7 @@ func TestE2E_TUI_CreateTaskWithoutBody(t *testing.T) {
 	session.waitForOutput(tuiBoardStatus)
 
 	session.pressKeys("c")
-	session.waitForOutput("Create task in")
+	session.waitForOutput("Create task:")
 	session.typeText("No body task")
 	session.pressKeys("tab", "tab", "tab")
 	session.pressKeys("enter")
@@ -99,7 +99,7 @@ func TestE2E_TUI_CreateCancel_KeyboardFlow(t *testing.T) {
 	session.waitForOutput(tuiBoardStatus)
 
 	session.pressKeys("c")
-	session.waitForOutput("Create task in")
+	session.waitForOutput("Create task:")
 	session.pressKeys("esc")
 	session.waitForOutput(tuiBoardStatus)
 
@@ -154,15 +154,15 @@ func TestE2E_TUI_EditTask_KeyboardFlow(t *testing.T) {
 	session.pressBackspaceRunes(seed.Title)
 	session.typeText("Edited task from TUI")
 	session.pressKeys("tab")
-	session.waitForOutput("▸ Body")
-	session.pressBackspaceRunes(seed.Body)
-	session.typeText("Updated body text")
-	session.pressKeys("tab")
-	session.waitForOutput("▸ Priority")
-	session.pressKeys("tab")
-	session.waitForOutput("▸ Tags")
+	session.waitForOutput("Tags:         ▸")
 	session.pressBackspaceRunes(seed.Tags[0])
 	session.typeText("e2e,updated")
+	session.pressKeys("tab")
+	session.waitForOutput("Priority:     ▸")
+	session.pressKeys("tab")
+	session.waitForOutput("▸ Original body")
+	session.pressBackspaceRunes(seed.Body)
+	session.typeText("Updated body text")
 	session.pressKeys("enter")
 	session.waitForOutput(tuiBoardStatus)
 

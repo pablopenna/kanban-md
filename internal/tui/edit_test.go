@@ -20,7 +20,7 @@ func TestEdit_DialogOpensAndCloses(t *testing.T) {
 	if !containsStr(v, "Edit task #1") {
 		t.Fatalf("expected edit dialog, got:\n%s", v)
 	}
-	if !containsStr(v, "▸ Title") {
+	if !formFocused(v, "Title") {
 		t.Fatal("expected title step in edit dialog")
 	}
 	if !containsStr(v, "enter:save") {
@@ -66,22 +66,10 @@ func TestEdit_PrefillsExistingFields(t *testing.T) {
 		t.Fatal("expected prefilled title")
 	}
 
-	b = sendSpecialKey(b, tea.KeyTab)
-	v = b.View()
-	if !containsStr(v, "Original body") {
-		t.Fatal("expected prefilled body")
-	}
-
-	b = sendSpecialKey(b, tea.KeyTab)
-	v = b.View()
-	if !containsStr(v, "● critical") {
-		t.Fatalf("expected critical priority selected, got:\n%s", v)
-	}
-
-	b = sendSpecialKey(b, tea.KeyTab)
-	v = b.View()
-	if !containsStr(v, "alpha,beta") {
-		t.Fatal("expected prefilled tags")
+	for _, want := range []string{"alpha,beta", "● critical", "Original body"} {
+		if !containsStr(v, want) {
+			t.Errorf("expected prefilled %q, got:\n%s", want, v)
+		}
 	}
 }
 
@@ -118,13 +106,13 @@ func TestEdit_FullWizardSavesUpdatedFields(t *testing.T) {
 	b = typeText(b, "Edited task")
 
 	b = sendSpecialKey(b, tea.KeyTab)
-	b = typeText(b, "Updated body")
+	b = typeText(b, "ui,editing")
 
 	b = sendSpecialKey(b, tea.KeyTab)
 	b = sendKey(b, "j") // high -> critical
 
 	b = sendSpecialKey(b, tea.KeyTab)
-	b = typeText(b, "ui,editing")
+	b = typeText(b, "Updated body")
 	_ = sendSpecialKey(b, tea.KeyEnter)
 
 	path, err := task.FindByID(cfg.TasksPath(), 1)
@@ -211,7 +199,7 @@ func TestEdit_FromDetailEditsOpenedRelation(t *testing.T) {
 
 	b = sendKey(b, "e")
 	id := strings.SplitN(strings.TrimPrefix(related, "Task #"), ":", 2)[0]
-	if v := b.View(); !containsStr(v, "Edit task #"+id+" ") {
+	if v := b.View(); !containsStr(v, "Edit task #"+id+":") {
 		t.Fatalf("expected edit dialog for #%s, got:\n%s", id, v)
 	}
 	b = sendSpecialKey(b, tea.KeyEnter)

@@ -1588,8 +1588,8 @@ func TestBoard_DetailHyphenWrapNoOrphans(t *testing.T) {
 		// Strip ANSI first, then trim, to correctly measure visible content.
 		stripped := strings.TrimSpace(stripANSI(line))
 		// Skip empty lines, the last line (hint bar), and lines with
-		// structural content (labels, separators).
-		if stripped == "" || i >= len(viewLines)-1 {
+		// structural content (headings, labels, separators).
+		if stripped == "" || stripped == sectionBody || i >= len(viewLines)-1 {
 			continue
 		}
 		if strings.HasPrefix(stripped, "─") || strings.Contains(stripped, ":") {

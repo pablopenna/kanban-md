@@ -645,15 +645,17 @@ Set `tui.hide_empty_columns` in `config.yml` to control the default behavior.
 
 > **Note:** Older releases shipped a standalone `kanban-md-tui` binary. It has been retired — use `kanban-md tui` instead.
 
-In create/edit dialogs, text fields support cursor-based editing (`←/→`, `Home/End`, `Backspace`, `Delete`).
+While creating or editing a task, text fields support cursor-based editing (`←/→`, `Home/End`, `Backspace`, `Delete`).
 
 Opening a task shows its known ancestor path and the same direct-child list and
 roll-up as `show`. Archived ancestors remain visible as context but cannot be
 opened; archived children remain hidden. Search and level filters control cards,
 not which active relations you can open in details.
 
-Press `e` in details to edit the open task with the same dialog as on the board.
-Saving or cancelling returns to the task details.
+Creating, viewing and editing a task share one layout: title, metadata, tags,
+priority, relations and body. Press `e` on the board or in details to edit the
+title, tags, priority and body in place; the other fields stay visible but are
+read-only. When you start from details, saving or cancelling returns to them.
 
 ### Explore task relations
 
@@ -769,7 +771,7 @@ terminal-dependent; use the terminal's normal selection shortcut or omit
 | `j` / `k` | Move between tasks within a column |
 | `Enter` | View task details |
 | `c` | Create task in current column |
-| `e` | Edit selected task (same 4-step flow as create) |
+| `e` | Edit selected task in the same layout as its details |
 | `E` | Open the selected task's Markdown file in `$VISUAL`, then `$EDITOR`, then `vi` when available |
 | `Ctrl+V` in title/body | Paste a clipboard image on macOS, or clipboard text |
 | `Ctrl+O` in title/body | Import a local PNG, JPEG, or GIF image and insert a reference |
@@ -780,7 +782,7 @@ terminal-dependent; use the terminal's normal selection shortcut or omit
 | `S` | Reverse the sort direction |
 | `/` | Search/filter tasks live. Matches a case-insensitive substring of the title or any individual tag, not the body. Start with `#` for ticket IDs: `#12` prefix-matches IDs, `#12 ` exact-matches #12, and bare `#` matches all. `Enter` keeps the filter, `Esc` clears it |
 | `v` | In board mode, cycle exact hierarchy levels; session-only |
-| `Tab` / `Shift+Tab` while creating/editing | Cycle the focus through title, body, priority, and tags |
+| `Tab` / `Shift+Tab` while creating/editing | Cycle the focus through title, tags, priority, and body |
 | `←`/`→` or `↑`/`↓` on priority | Select the task priority |
 | `Tab` / `Shift+Tab` in details | Focus relations in reading order |
 | `Enter` in details | Open the focused relation |

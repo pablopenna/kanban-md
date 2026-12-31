@@ -65,17 +65,13 @@ const (
 	noLineLimit          = 1<<31 - 1
 	tickInterval         = 30 * time.Second // how often durations refresh
 	createInputOverhead  = 6                // dialogPadX*2 + border(2)
-	createBodyInputLines = 6                // visible body lines when the terminal is tall enough
-	createBodyMinLines   = 3                // body lines kept before dropping the gaps between sections
-	createFormMaxWidth   = 80               // widest the create/edit form grows
-	createFormMinWidth   = 10               // narrowest usable create/edit form
-	createBarWidth       = 2                // vertical bar and space before each section's value
+	createBodyInputLines = 6                // body lines shown even when the body is shorter
 
 	// Create/edit form sections, in display order.
 	stepTitle    = 0
-	stepBody     = 1
+	stepTags     = 1
 	stepPriority = 2
-	stepTags     = 3
+	stepBody     = 3
 	stepCount    = 4
 )
 
@@ -136,10 +132,12 @@ type Board struct {
 
 	// Create/edit form.
 	createStatus      string // column where task will be created
-	createStep        int    // focused form section (0=title, 1=body, 2=priority, 3=tags)
+	createStep        int    // focused form section (0=title, 1=tags, 2=priority, 3=body)
 	createPriority    int    // index into cfg.Priorities
 	createIsEdit      bool
 	createEditID      int
+	createEditTask    *task.Task // last known version of the task being edited
+	createScrollOff   int
 	createInputsReady bool
 	createTitleInput  textinput.Model
 	createBodyInput   textarea.Model
@@ -300,7 +298,7 @@ func (b *Board) View() string {
 	case viewHelp:
 		return b.viewHelp()
 	case viewCreate:
-		return b.viewCreateDialog()
+		return b.viewCreateForm()
 	case viewDebug:
 		return b.viewDebugScreen()
 	case viewSearch:
@@ -575,9 +573,10 @@ func (b *Board) handleCreateStart() {
 	if col == nil {
 		return
 	}
-	b.initCreateInputs()
 	b.createIsEdit = false
 	b.createEditID = 0
+	b.createEditTask = nil
+	b.initCreateInputs()
 	b.createStatus = col.status
 	b.createStep = stepTitle
 	b.createPriority = b.defaultPriorityIndex()
@@ -592,15 +591,16 @@ func (b *Board) handleEditStart() {
 	b.startEdit(b.selectedTask())
 }
 
-// startEdit opens the edit wizard for t, from either the board or its details.
+// startEdit opens the edit form for t, from either the board or its details.
 func (b *Board) startEdit(t *task.Task) {
 	if t == nil {
 		return
 	}
 
-	b.initCreateInputs()
 	b.createIsEdit = true
 	b.createEditID = t.ID
+	b.createEditTask = t
+	b.initCreateInputs()
 	b.createStatus = t.Status
 	b.createStep = stepTitle
 	b.createPriority = b.cfg.PriorityIndex(t.Priority)
@@ -634,6 +634,7 @@ func (b *Board) resetCreateState() {
 	b.imageNotice = ""
 	b.createIsEdit = false
 	b.createEditID = 0
+	b.createEditTask = nil
 	b.createTitleInput.SetValue("")
 	b.createBodyInput.SetValue("")
 	b.createTagsInput.SetValue("")
@@ -709,6 +710,7 @@ func (b *Board) handleCreateTitle(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (b *Board) handleCreateBody(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	b.reserveBodyRows(msg)
 	m, cmd := b.createBodyInput.Update(msg)
 	b.createBodyInput = m
 	return b, cmd
@@ -744,11 +746,15 @@ func (b *Board) initCreateInputs() {
 	b.createTitleInput.Prompt = ""
 	b.createTagsInput = textinput.New()
 	b.createTagsInput.Prompt = ""
+	b.createTagsInput.Placeholder = "(comma-separated)"
 
 	b.createBodyInput = textarea.New()
 	b.createBodyInput.Prompt = ""
 	b.createBodyInput.ShowLineNumbers = false
+	// The form scrolls as a whole, so the body grows to show all its lines.
+	b.createBodyInput.MaxHeight = 0
 	b.createBodyInput.SetHeight(createBodyInputLines)
+	b.createScrollOff = 0
 	b.createInputsReady = true
 
 	b.applyCreateInputLayout()
@@ -777,18 +783,6 @@ func (b *Board) focusCreateField() {
 	case stepTags:
 		b.createTagsInput.Focus()
 	}
-}
-
-func (b *Board) applyCreateInputLayout() {
-	if !b.createInputsReady {
-		return
-	}
-
-	inputWidth := b.createFormWidth() - createBarWidth
-	// Single-line inputs draw the cursor in one extra cell after the text.
-	b.createTitleInput.Width = inputWidth - 1
-	b.createTagsInput.Width = inputWidth - 1
-	b.createBodyInput.SetWidth(inputWidth)
 }
 
 func (b *Board) executeCreate() (tea.Model, tea.Cmd) {
@@ -2392,7 +2386,7 @@ func unescapeBody(s string) string {
 	return r.Replace(s)
 }
 
-// detailMetadataLines renders optional metadata fields (class, assignee, tags, relations, etc.).
+// detailMetadataLines renders optional metadata fields (class, assignee, dependencies, etc.).
 func detailMetadataLines(t *task.Task) []string {
 	var lines []string
 	if t.Class != "" {
@@ -2400,9 +2394,6 @@ func detailMetadataLines(t *task.Task) []string {
 	}
 	if t.Assignee != "" {
 		lines = append(lines, detailLabelStyle.Render("Assignee:")+"  "+t.Assignee)
-	}
-	if len(t.Tags) > 0 {
-		lines = append(lines, detailLabelStyle.Render("Tags:")+"  "+strings.Join(t.Tags, ", "))
 	}
 	if len(t.DependsOn) > 0 {
 		deps := make([]string, len(t.DependsOn))
@@ -2478,141 +2469,6 @@ func (b *Board) viewDeleteConfirm() string {
 		dimStyle.Render("y:yes  n:no")
 
 	return dialogStyle.Render(content)
-}
-
-func (b *Board) viewCreateDialog() string {
-	if b.imagePrompt {
-		return dialogStyle.Render(b.viewImagePrompt())
-	}
-	headerText := "Create task in " + b.createStatus
-	if b.createIsEdit {
-		headerText = fmt.Sprintf("Edit task #%d in %s", b.createEditID, b.createStatus)
-	}
-	header := lipgloss.NewStyle().Bold(true).Render(headerText)
-	if !b.createInputsReady {
-		b.initCreateInputs()
-	}
-	b.applyCreateInputLayout()
-
-	// Shrink the form until it fits: first the body, then the gaps between
-	// sections, then the body again.
-	available := b.height - dialogStyle.GetVerticalFrameSize()
-	content, focusLine := b.renderCreateForm(header, createBodyInputLines, false)
-	for lines := createBodyInputLines - 1; lines >= 1 && lipgloss.Height(content) > available; lines-- {
-		content, focusLine = b.renderCreateForm(header, lines, lines < createBodyMinLines)
-	}
-
-	// On very short terminals show the part that holds the focused section.
-	if rows := strings.Split(content, "\n"); available > 0 && len(rows) > available {
-		start := min(focusLine, len(rows)-available)
-		content = strings.Join(rows[start:start+available], "\n")
-	}
-	return dialogStyle.Render(content)
-}
-
-// renderCreateForm renders every section of the create/edit form and returns
-// the line at which the focused one starts.
-func (b *Board) renderCreateForm(header string, bodyLines int, compact bool) (string, int) {
-	b.createBodyInput.SetHeight(bodyLines)
-	if b.createStep == stepBody {
-		// The textarea scrolls to its cursor only on Update, and relative to
-		// the last rendered content. Refresh both in case its size or focus
-		// changed since the last keypress.
-		_ = b.createBodyInput.View()
-		b.createBodyInput, _ = b.createBodyInput.Update(nil)
-	}
-
-	gap := "\n\n"
-	if compact {
-		gap = "\n"
-	}
-	wrap := lipgloss.NewStyle().Width(b.createFormWidth())
-
-	content := wrap.Render(header)
-	focusLine := 0
-	for step, section := range []struct{ label, value string }{
-		stepTitle:    {"Title", b.createTitleInput.View()},
-		stepBody:     {"Body", b.createBodyInput.View()},
-		stepPriority: {"Priority", b.viewCreatePriority()},
-		stepTags:     {"Tags (comma-separated)", b.createTagsInput.View()},
-	} {
-		content += gap
-		if step == b.createStep {
-			focusLine = lipgloss.Height(content) - 1
-		}
-		content += wrap.Render(renderCreateSection(section.label, section.value, step == b.createStep))
-	}
-	content += gap + wrap.Render(b.imageFeedback(dimStyle.Render(b.createHint())))
-	return content, focusLine
-}
-
-// renderCreateSection renders a labeled form section. The focused one is marked
-// with an arrow and a thick bar so it stands out without relying on color.
-func renderCreateSection(label, value string, focused bool) string {
-	marker, bar := "  ", dimStyle.Render("│")
-	labelStyle := dimStyle
-	if focused {
-		marker, bar = "▸ ", createFocusStyle.Render("┃")
-		labelStyle = createFocusStyle
-	}
-
-	lines := []string{labelStyle.Render(marker + label)}
-	for _, line := range strings.Split(value, "\n") {
-		lines = append(lines, bar+" "+line)
-	}
-	return strings.Join(lines, "\n")
-}
-
-func (b *Board) createHint() string {
-	action := "create"
-	if b.createIsEdit {
-		action = "save"
-	}
-
-	// Every section uses two lines so the form does not resize on focus changes.
-	var hint string
-	switch b.createStep {
-	case stepTitle, stepBody:
-		hint = "ctrl+v:paste  ctrl+o:image file"
-	case stepPriority:
-		hint = "←/→:select"
-	case stepTags:
-		hint = "ctrl+v:paste"
-	}
-	return hint + "\ntab:next  shift+tab:back  enter:" + action + "  esc:cancel"
-}
-
-// viewCreatePriority renders the priorities side by side, wrapping them when
-// they do not fit in the form.
-func (b *Board) viewCreatePriority() string {
-	const separator = "   "
-	width := b.createFormWidth() - createBarWidth
-
-	var lines []string
-	for i, p := range b.cfg.Priorities {
-		pStyle, ok := priorityStyles[p]
-		if !ok {
-			pStyle = dimStyle
-		}
-		marker := "○ "
-		if i == b.createPriority {
-			marker = "● "
-		}
-		item := marker + pStyle.Render(truncateCells(p, width-lipgloss.Width(marker)))
-
-		last := len(lines) - 1
-		if last >= 0 && lipgloss.Width(lines[last]+separator+item) <= width {
-			lines[last] += separator + item
-		} else {
-			lines = append(lines, item)
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-// createFormWidth returns the width available inside the create/edit dialog.
-func (b *Board) createFormWidth() int {
-	return max(createFormMinWidth, min(createFormMaxWidth, b.width-createInputOverhead))
 }
 
 func (b *Board) createInputWidth(label string) int {
