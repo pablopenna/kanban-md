@@ -8,8 +8,8 @@ Tags:           --
 Priority:       medium
 
 Ancestry
-> ↑ #1 [backlog] Epic Alpha
-  ↑ #2 [backlog] Backlog child
-  #5 [todo] Grandchild (current)
+> #1 [backlog] Epic Alpha
+  └─ #2 [backlog] Backlog child
+     └─ #5 [todo] Grandchild (current)
 
 esc/backspace:back  q:board  tab:relations  enter:open  e:edit

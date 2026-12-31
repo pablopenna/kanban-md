@@ -72,8 +72,9 @@ const (
 	stepStatus   = 1
 	stepTags     = 2
 	stepPriority = 3
-	stepBody     = 4
-	stepCount    = 5
+	stepAncestry = 4 // only while editing
+	stepBody     = 5
+	stepCount    = 6
 )
 
 // Board is the top-level bubbletea model.
@@ -131,10 +132,21 @@ type Board struct {
 	deleteID    int
 	deleteTitle string
 
-	// Create/edit form.
+	createForm
+
+	// Clipboard operations are fenced to the input that initiated them.
+	paste          pasteState
+	clipboardRead  clipboardReader
+	imagePrompt    bool
+	imagePathInput textinput.Model
+	imageNotice    string
+}
+
+// createForm is the state of the create/edit form.
+type createForm struct {
 	createStatus      string // selected status
 	createOldStatus   string // status of the edited task before any selection
-	createStep        int    // focused form section (0=title, 1=status, 2=tags, 3=priority, 4=body)
+	createStep        int    // focused form section (one of the step constants)
 	createPriority    int    // index into cfg.Priorities
 	createIsEdit      bool
 	createEditID      int
@@ -145,12 +157,15 @@ type Board struct {
 	createBodyInput   textarea.Model
 	createTagsInput   textinput.Model
 
-	// Clipboard operations are fenced to the input that initiated them.
-	paste          pasteState
-	clipboardRead  clipboardReader
-	imagePrompt    bool
-	imagePathInput textinput.Model
-	imageNotice    string
+	// Relations are drafts too: they are written when the form is saved.
+	createParent    *int         // parent of the new task, or the one selected while editing
+	createParentSet bool         // a parent was selected or removed while editing
+	createRemoved   map[int]bool // children to detach from the edited task
+	relationPrompt  relationPrompt
+	relationInput   textinput.Model
+
+	// createReturn is the edit form to go back to after creating a child.
+	createReturn *createForm
 }
 
 // column groups tasks belonging to a single status.
@@ -575,16 +590,16 @@ func (b *Board) handleCreateStart() {
 	if col == nil {
 		return
 	}
-	b.createIsEdit = false
-	b.createEditID = 0
-	b.createEditTask = nil
+	b.startCreate(col.status, nil)
+}
+
+// startCreate opens an empty create form for a task with the given parent, if any.
+func (b *Board) startCreate(status string, parent *int) {
+	b.createForm = createForm{createParent: parent}
 	b.initCreateInputs()
-	b.createStatus = col.status
+	b.createStatus = status
 	b.createStep = stepTitle
 	b.createPriority = b.defaultPriorityIndex()
-	b.createTitleInput.SetValue("")
-	b.createBodyInput.SetValue("")
-	b.createTagsInput.SetValue("")
 	b.view = viewCreate
 	b.focusCreateField()
 }
@@ -599,6 +614,7 @@ func (b *Board) startEdit(t *task.Task) {
 		return
 	}
 
+	b.createForm = createForm{}
 	b.createIsEdit = true
 	b.createEditID = t.ID
 	b.createEditTask = t
@@ -635,21 +651,21 @@ func (b *Board) resetCreateState() {
 	b.cancelPaste()
 	b.imagePrompt = false
 	b.imageNotice = ""
-	b.createIsEdit = false
-	b.createEditID = 0
-	b.createEditTask = nil
-	b.createTitleInput.SetValue("")
-	b.createBodyInput.SetValue("")
-	b.createTagsInput.SetValue("")
-	b.createTitleInput.Blur()
-	b.createBodyInput.Blur()
-	b.createTagsInput.Blur()
+	b.createForm = createForm{}
 }
 
 // closeCreateWizard discards the wizard state and returns to the view it was
-// opened from: the task details when editing from there, otherwise the board.
+// opened from: the edited task when creating a child, the task details when
+// editing from there, otherwise the board.
 func (b *Board) closeCreateWizard() {
+	parentForm := b.createReturn
 	b.resetCreateState()
+	if parentForm != nil {
+		b.createForm = *parentForm
+		b.view = viewCreate
+		b.focusCreateField()
+		return
+	}
 	b.view = viewBoard
 	if b.detailTask != nil {
 		b.view = viewDetail
@@ -658,11 +674,25 @@ func (b *Board) closeCreateWizard() {
 	}
 }
 
+// finishCreate closes the create form after writing a task and shows it: on the
+// board, or among the children of the task whose form it was created from.
+func (b *Board) finishCreate(id int) {
+	if b.createReturn != nil {
+		id = b.createReturn.createEditID
+	}
+	b.loadTasks()
+	b.selectTaskByID(id)
+	b.closeCreateWizard()
+}
+
 func (b *Board) handleCreateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if b.imagePrompt {
 		return b.handleImagePromptKey(msg)
 	}
 	if cmd, handled := b.handleCreateAttachmentKey(msg); handled {
+		return b, cmd
+	}
+	if cmd, handled := b.handleRelationPromptKey(msg); handled {
 		return b, cmd
 	}
 	// Esc always cancels the entire form.
@@ -682,12 +712,10 @@ func (b *Board) handleCreateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// Tab and Shift+Tab cycle the focus through the sections.
 	switch msg.String() {
 	case keyTab:
-		b.createStep = (b.createStep + 1) % stepCount
-		b.focusCreateField()
+		b.moveCreateFocus(1)
 		return b, nil
 	case keyShiftTab:
-		b.createStep = (b.createStep + stepCount - 1) % stepCount
-		b.focusCreateField()
+		b.moveCreateFocus(stepCount - 1)
 		return b, nil
 	}
 
@@ -702,8 +730,20 @@ func (b *Board) handleCreateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return b.handleCreatePriority(msg)
 	case stepTags:
 		return b.handleCreateTags(msg)
+	case stepAncestry:
+		return b.handleAncestryKey(msg)
 	}
 	return b, nil
+}
+
+// moveCreateFocus moves the focus by offset sections, wrapping around. A task
+// has no relations to edit until it is created.
+func (b *Board) moveCreateFocus(offset int) {
+	b.createStep = (b.createStep + offset) % stepCount
+	if b.createStep == stepAncestry && !b.createIsEdit {
+		b.createStep = (b.createStep + offset) % stepCount
+	}
+	b.focusCreateField()
 }
 
 func (b *Board) handleCreateTitle(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -841,6 +881,7 @@ func (b *Board) executeCreate() (tea.Model, tea.Cmd) {
 		Priority: priority,
 		Tags:     tags,
 		Body:     body,
+		Parent:   b.createParent,
 	}
 
 	result, createErr := board.Create(b.cfg, params, b.now())
@@ -848,19 +889,13 @@ func (b *Board) executeCreate() (tea.Model, tea.Cmd) {
 		if b.cfg.NextID != freshCfg.NextID {
 			// The task was written before saving the ID counter failed. Show
 			// that task instead of offering another create with its stale ID.
-			b.resetCreateState()
-			b.view = viewBoard
-			b.loadTasks()
-			b.selectTaskByID(freshCfg.NextID)
+			b.finishCreate(freshCfg.NextID)
 		}
 		b.err = fmt.Errorf("creating task: %w", createErr)
 		return b, nil
 	}
 
-	b.resetCreateState()
-	b.view = viewBoard
-	b.loadTasks()
-	b.selectTaskByID(result.Task.ID)
+	b.finishCreate(result.Task.ID)
 	return b, nil
 }
 
@@ -885,6 +920,9 @@ func (b *Board) executeEdit() (tea.Model, tea.Cmd) {
 			t.Body = body
 			t.Priority = priority
 			t.Tags = tags
+			if b.createParentSet {
+				t.Parent = b.createParent
+			}
 			// Without a selection, keep a status changed elsewhere meanwhile.
 			if statusSelected && t.Status != newStatus {
 				oldStatus = t.Status
@@ -902,6 +940,12 @@ func (b *Board) executeEdit() (tea.Model, tea.Cmd) {
 
 	b.loadTasks()
 	b.selectTaskByID(editID)
+	if err := b.detachRemovedChildren(); err != nil {
+		// The task itself is saved: keep the form open to retry the rest.
+		b.createOldStatus = newStatus
+		b.err = err
+		return b, nil
+	}
 	b.closeCreateWizard()
 	return b, nil
 }

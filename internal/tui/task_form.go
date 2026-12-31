@@ -63,7 +63,7 @@ func (b *Board) viewCreateForm() string {
 // formTask returns the task whose read-only fields surround the inputs.
 func (b *Board) formTask() *task.Task {
 	if !b.createIsEdit {
-		return &task.Task{Status: b.createStatus}
+		return &task.Task{Title: newTaskTitle, Status: b.createStatus, Parent: b.createParent}
 	}
 	if t := b.activeTask(b.createEditID); t != nil {
 		b.createEditTask = t
@@ -72,6 +72,11 @@ func (b *Board) formTask() *task.Task {
 			b.createStatus = t.Status
 			b.createOldStatus = t.Status
 		}
+	}
+	if b.createParentSet {
+		draft := *b.createEditTask
+		draft.Parent = b.createParent
+		return &draft
 	}
 	return b.createEditTask
 }
@@ -93,6 +98,12 @@ func (b *Board) createHint() string {
 	action := "create"
 	if b.createIsEdit {
 		action = "save"
+	}
+	if b.createStep == stepAncestry {
+		if b.relationPrompt != promptNone {
+			return "enter:apply  esc:back"
+		}
+		return "p:parent  r:remove child  c:create child  tab:next  enter:" + action + "  esc:cancel"
 	}
 	hint := "tab:next  shift+tab:back  enter:" + action + "  esc:cancel"
 	switch b.createStep {
@@ -133,6 +144,7 @@ func (b *Board) applyCreateInputLayout() {
 	// Single-line inputs draw the cursor in one extra cell after the text.
 	b.createTitleInput.Width = max(b.formValueWidth(lipgloss.Width(b.formTitleLabel()))-1, 1)
 	b.createTagsInput.Width = max(b.formValueWidth(detailLabelStyle.GetWidth())-1, 1)
+	b.relationInput.Width = max(b.formValueWidth(0)-1, 1)
 	b.createBodyInput.SetWidth(b.formValueWidth(0))
 }
 

@@ -647,16 +647,33 @@ Set `tui.hide_empty_columns` in `config.yml` to control the default behavior.
 
 While creating or editing a task, text fields support cursor-based editing (`←/→`, `Home/End`, `Backspace`, `Delete`).
 
-Opening a task shows its known ancestor path and the same direct-child list and
-roll-up as `show`. Archived ancestors remain visible as context but cannot be
+Opening a task shows a tree with its known ancestors, the task itself and the
+same direct children and roll-up as `show`. Archived ancestors remain visible as context but cannot be
 opened; archived children remain hidden. Search and level filters control cards,
 not which active relations you can open in details.
 
 Creating, viewing and editing a task share one layout: title, metadata, tags,
 priority, relations and body. Press `e` on the board or in details to edit the
-title, status, tags, priority and body in place; the other fields stay visible
-but are read-only. Changing the status follows the same WIP-limit and claim
+title, status, tags, priority, relations and body in place; the other fields
+stay visible but are read-only. Changing the status follows the same WIP-limit and claim
 rules as moving the task. When you start from details, saving or cancelling returns to them.
+
+### Edit task relations
+
+While editing a task, `Tab` also stops at its ancestry tree, where these
+shortcuts are available:
+
+| Key | Action |
+|-----|--------|
+| `p` | Enter the ID of the new parent, or `-1` to remove the current one |
+| `r` | Enter the ID of a child to remove it from the task; the child itself is kept |
+| `c` | Create a child: opens the create form and returns to the edited task afterwards |
+
+`Enter` applies the entered ID and `Esc` goes back. IDs that cannot be used (a
+missing task, a parent that would close a cycle, a task that is not a child)
+change nothing. New parents and removed children are part of the draft: the tree
+previews them, saving the form writes them and cancelling it discards them. A
+created child is written right away, so it stays even if the edit is cancelled.
 
 ### Explore task relations
 

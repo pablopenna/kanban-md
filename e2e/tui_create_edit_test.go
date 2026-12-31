@@ -164,6 +164,8 @@ func TestE2E_TUI_EditTask_KeyboardFlow(t *testing.T) {
 	session.pressKeys("tab")
 	session.waitForOutput("Priority:     ▸")
 	session.pressKeys("tab")
+	session.waitForOutput("▸ #" + strconv.Itoa(seed.ID))
+	session.pressKeys("tab")
 	session.waitForOutput("▸ Original body")
 	session.pressBackspaceRunes(seed.Body)
 	session.typeText("Updated body text")
