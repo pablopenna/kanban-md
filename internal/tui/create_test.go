@@ -536,12 +536,9 @@ func formFocused(view, section string) bool {
 	return regexp.MustCompile(formLabels[section] + `\s+▸`).MatchString(view)
 }
 
-// focusBody moves the focus from the title to the body.
+// focusBody moves the focus from the title to the body, the last section.
 func focusBody(b *tui.Board) *tui.Board {
-	for range len(formSections) - 1 {
-		b = sendSpecialKey(b, tea.KeyTab)
-	}
-	return b
+	return sendSpecialKey(b, tea.KeyShiftTab)
 }
 
 func TestCreate_ShowsAllSectionsAndCyclesFocus(t *testing.T) {

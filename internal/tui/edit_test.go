@@ -115,6 +115,7 @@ func TestEdit_FullWizardSavesUpdatedFields(t *testing.T) {
 	b = sendKey(b, "j") // high -> critical
 
 	b = sendSpecialKey(b, tea.KeyTab)
+	b = sendSpecialKey(b, tea.KeyTab) // ancestry -> body
 	b = typeText(b, "Updated body")
 	_ = sendSpecialKey(b, tea.KeyEnter)
 

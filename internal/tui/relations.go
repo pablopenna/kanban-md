@@ -12,7 +12,16 @@ import (
 	"github.com/antopolskiy/kanban-md/internal/task"
 )
 
-const relationGutter = 2
+const (
+	relationGutter = 2
+
+	treeIndent = 3 // cells of each branch
+	treeBranch = "├─ "
+	treeLast   = "└─ "
+	treeTrunk  = "│  "
+
+	newTaskTitle = "(new task)"
+)
 
 type detailFrame struct {
 	taskID    int
@@ -93,9 +102,7 @@ func (b *Board) taskDocument(t *task.Task, editing bool) detailDocument {
 	if t.Blocked {
 		doc.lines = append(doc.lines, "", errorStyle.Render("BLOCKED: "+t.BlockReason))
 	}
-	if t.ID != 0 {
-		b.appendRelations(&doc, t, editing)
-	}
+	b.appendRelations(&doc, t, editing)
 	if editing {
 		b.appendBodyInput(&doc)
 	} else if t.Body != "" {
@@ -111,66 +118,176 @@ func (b *Board) taskDocument(t *task.Task, editing bool) detailDocument {
 	return doc
 }
 
-// appendRelations adds the ancestors and children of t. They can be focused and
-// opened in the details, but are plain context while editing.
+// treeRow is a task, or a marker for a broken link, in the ancestry tree.
+type treeRow struct {
+	id     int    // task to open from this row; 0 = plain context
+	indent int    // cells before the branch
+	branch string // connector to the parent row; empty for the root
+	text   string
+}
+
+// appendRelations adds the ancestry tree of t: its ancestors from the root down,
+// the task itself and its children. Tasks can be focused and opened in the
+// details; while editing, the section is a single field.
 func (b *Board) appendRelations(doc *detailDocument, t *task.Task, editing bool) {
-	bold := lipgloss.NewStyle().Bold(true)
-	if t.Parent != nil {
-		path := b.hierarchyIndex().ancestors(t)
-		doc.lines = append(doc.lines, "", bold.Render("Ancestry"))
-		if path.marker != "" {
-			doc.appendRelationRow(0, path.marker, b.width, 0)
-		}
-		for _, ancestor := range path.tasks {
-			id := 0
-			if !editing && b.activeTask(ancestor.ID) != nil {
-				id = ancestor.ID
-			}
-			doc.appendRelationRow(id, fmt.Sprintf("↑ #%d [%s] %s", ancestor.ID, ancestor.Status, ancestor.Title),
-				b.width, b.detailFocusID)
-		}
-		doc.appendRelationRow(0, fmt.Sprintf("#%d [%s] %s (current)", t.ID, t.Status, t.Title), b.width, 0)
+	// A task being created has no ID, so unlike others it cannot have children.
+	var children board.ChildSummary
+	if t.ID != 0 {
+		children = b.formChildren(t, editing)
 	}
-	children := board.SummarizeChildren(b.unfilteredTasks, t.ID, b.cfg, false)
-	board.SelectChildProperties(&children, b.unfilteredTasks, propertyViewKeys(b.cfg))
+	field := editing && t.ID != 0
+	if !field && t.Parent == nil && children.Total() == 0 {
+		return
+	}
+
+	focused := field && b.createStep == stepAncestry
+	heading := "Ancestry"
 	if children.Total() > 0 {
-		doc.lines = append(doc.lines, "", bold.Render(fmt.Sprintf("Children (%d/%d done)", children.Done, children.Total())))
-		for i, child := range children.Children {
-			branch := "├─"
-			if i == len(children.Children)-1 {
-				branch = "└─"
-			}
-			id := child.ID
-			// A malformed cycle can put one task in both the ancestor path and
-			// direct children. Keep the row, with one focus stop per task ID.
-			if editing || doc.relation(id) != nil {
-				id = 0
-			}
-			text := fmt.Sprintf("%s #%d [%s] %s", branch, child.ID, child.Status, child.Title)
-			if tokens := output.PropertyTokens(child.PropertyKeys, child.Properties, 0); len(tokens) > 0 {
-				text += " (" + strings.Join(tokens, " ") + ")"
-			}
-			doc.appendRelationRow(id, text,
-				b.width, b.detailFocusID)
+		heading += fmt.Sprintf(" · Children (%d/%d done)", children.Done, children.Total())
+	}
+	doc.lines = append(doc.lines, "")
+	start := len(doc.lines)
+	doc.lines = append(doc.lines, formLabelStyle(lipgloss.NewStyle().Bold(true), focused).Render(
+		truncateCells(heading, max(b.width, 1))))
+
+	rows, current := b.treeRows(t, children, editing)
+	cursor := start
+	for i, row := range rows {
+		if i == current {
+			cursor = len(doc.lines)
 		}
+		var gutter func(line int) string
+		if field {
+			gutter = b.treeGutter(i, focused)
+		}
+		doc.appendTreeRow(row, b.width, b.detailFocusID, gutter)
+	}
+	if !focused {
+		return
+	}
+	if b.relationPrompt != promptNone {
+		label := ansi.Wrap(b.relationPrompt.label(), b.formValueWidth(0), "")
+		for _, line := range strings.Split(label, "\n") {
+			doc.lines = append(doc.lines, formGutterMark(1, true)+line)
+		}
+		cursor = len(doc.lines)
+		doc.lines = append(doc.lines, formGutterMark(0, true)+b.relationInput.View())
+	}
+	doc.focus = formFocus{start: start, end: len(doc.lines), cursor: cursor}
+}
+
+// treeGutter returns the gutter of a tree row while editing. The arrow marks the
+// first row, or the input below the tree while there is one.
+func (b *Board) treeGutter(row int, focused bool) func(line int) string {
+	first := row == 0 && b.relationPrompt == promptNone
+	return func(line int) string {
+		if !first {
+			line++
+		}
+		return formGutterMark(line, focused)
 	}
 }
 
-func (d *detailDocument) appendRelationRow(id int, text string, width, focusID int) {
-	start := len(d.lines)
-	for i, line := range strings.Split(ansi.Wrap(text, max(width-relationGutter, 1), ""), "\n") {
-		gutter := "  "
-		if i == 0 && id != 0 && id == focusID {
-			gutter = "> "
+// formChildren summarizes the children of t, without the ones removed in the form.
+func (b *Board) formChildren(t *task.Task, editing bool) board.ChildSummary {
+	tasks := b.unfilteredTasks
+	if editing && len(b.createRemoved) > 0 {
+		tasks = nil
+		for _, candidate := range b.unfilteredTasks {
+			if !b.createRemoved[candidate.ID] {
+				tasks = append(tasks, candidate)
+			}
 		}
-		line = truncate(gutter+line, max(width, 1))
-		if id != 0 {
+	}
+	children := board.SummarizeChildren(tasks, t.ID, b.cfg, false)
+	board.SelectChildProperties(&children, tasks, propertyViewKeys(b.cfg))
+	return children
+}
+
+// treeRows lays out the ancestry tree of t and returns the index of its own row.
+func (b *Board) treeRows(t *task.Task, children board.ChildSummary, editing bool) (rows []treeRow, current int) {
+	// Keep at least half of the width for the text of deeply nested tasks.
+	maxIndent := max(b.width-relationGutter, 0) / 2 / treeIndent * treeIndent
+	level := 0
+	add := func(id int, branch, text string) {
+		row := treeRow{id: id, text: text}
+		if level > 0 {
+			row.indent = min((level-1)*treeIndent, maxIndent)
+			row.branch = branch
+		}
+		rows = append(rows, row)
+	}
+
+	path := b.hierarchyIndex().ancestors(t)
+	if path.marker != "" {
+		add(0, "", path.marker)
+		level++
+	}
+	inPath := map[int]bool{t.ID: true}
+	for _, ancestor := range path.tasks {
+		inPath[ancestor.ID] = true
+		id := 0
+		if !editing && b.activeTask(ancestor.ID) != nil {
+			id = ancestor.ID
+		}
+		add(id, treeLast, fmt.Sprintf("#%d [%s] %s", ancestor.ID, ancestor.Status, ancestor.Title))
+		level++
+	}
+	current = len(rows)
+	if t.ID == 0 {
+		add(0, treeLast, fmt.Sprintf("[%s] %s", t.Status, t.Title))
+	} else {
+		add(0, treeLast, fmt.Sprintf("#%d [%s] %s (current)", t.ID, t.Status, t.Title))
+	}
+	level++
+	for i, child := range children.Children {
+		branch := treeBranch
+		if i == len(children.Children)-1 {
+			branch = treeLast
+		}
+		id := child.ID
+		// A malformed cycle can put one task in both the ancestor path and
+		// direct children. Keep the row, with one focus stop per task ID.
+		if editing || inPath[id] && b.activeTask(id) != nil {
+			id = 0
+		}
+		text := fmt.Sprintf("#%d [%s] %s", child.ID, child.Status, child.Title)
+		if tokens := output.PropertyTokens(child.PropertyKeys, child.Properties, 0); len(tokens) > 0 {
+			text += " (" + strings.Join(tokens, " ") + ")"
+		}
+		add(id, branch, text)
+	}
+	return rows, current
+}
+
+// appendTreeRow adds a row, wrapping its text next to the branch. Without a
+// gutter function, the gutter marks the row of the focused task.
+func (d *detailDocument) appendTreeRow(row treeRow, width, focusID int, gutter func(line int) string) {
+	if gutter == nil {
+		gutter = func(line int) string {
+			if line == 0 && row.id != 0 && row.id == focusID {
+				return "> "
+			}
+			return "  "
+		}
+	}
+	indent := strings.Repeat(" ", row.indent)
+	prefix := indent + row.branch
+	rest := strings.Repeat(" ", lipgloss.Width(prefix))
+	if row.branch == treeBranch {
+		rest = indent + treeTrunk
+	}
+	start := len(d.lines)
+	textWidth := max(width-relationGutter-lipgloss.Width(prefix), 1)
+	for i, line := range strings.Split(ansi.Wrap(row.text, textWidth, ""), "\n") {
+		if row.id != 0 {
 			line = lipgloss.NewStyle().Underline(true).Render(line)
 		}
-		d.lines = append(d.lines, line)
+		d.lines = append(d.lines, ansi.Truncate(gutter(i)+prefix+line, max(width, 1), ""))
+		prefix = rest
 	}
-	if id != 0 {
-		d.relations = append(d.relations, relationSpan{taskID: id, start: start, end: len(d.lines)})
+	if row.id != 0 {
+		d.relations = append(d.relations, relationSpan{taskID: row.id, start: start, end: len(d.lines)})
 	}
 }
 

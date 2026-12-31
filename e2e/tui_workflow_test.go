@@ -145,7 +145,7 @@ func TestE2E_TUIWorkflowMouseRelationAndBack(t *testing.T) {
 	}
 	ancestorRow := -1
 	for row, line := range strings.Split(detailOutput[header:], "\n") {
-		if strings.Contains(line, "↑ #1 [backlog] Milestone") {
+		if strings.Contains(line, "#1 [backlog] Milestone") {
 			ancestorRow = row
 			break
 		}

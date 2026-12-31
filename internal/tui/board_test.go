@@ -1279,13 +1279,13 @@ func setupParentChildrenBoardWithConfig(t *testing.T, configure func(*config.Con
 	return b
 }
 
-func TestBoard_DetailShowsResolvedParentAsUpwardRelation(t *testing.T) {
+func TestBoard_DetailShowsResolvedParentInTree(t *testing.T) {
 	b := setupParentChildrenBoard(t)
 	b = sendKey(b, "j") // select task #2 beneath its parent in backlog
 	b = sendSpecialKey(b, tea.KeyEnter)
 	v := b.View()
 
-	if !containsStr(v, "↑ #1 [backlog] Epic Alpha") {
+	if !containsStr(v, "  #1 [backlog] Epic Alpha") {
 		t.Errorf("detail view missing resolved parent relation:\n%s", v)
 	}
 	if containsStr(v, "Parent:") {
@@ -1304,7 +1304,7 @@ func TestBoard_DetailCanResolveArchivedParent(t *testing.T) {
 	b = sendSpecialKey(b, tea.KeyEnter)
 	v := b.View()
 
-	if !containsStr(v, "↑ #4 [archived] Archived child") {
+	if !containsStr(v, "└─ #4 [archived] Archived child") {
 		t.Errorf("detail view should resolve an archived parent:\n%s", v)
 	}
 }
