@@ -65,9 +65,13 @@ const (
 	noLineLimit          = 1<<31 - 1
 	tickInterval         = 30 * time.Second // how often durations refresh
 	createInputOverhead  = 6                // dialogPadX*2 + border(2)
-	createBodyInputLines = 6                // fixed visible lines in create textarea
+	createBodyInputLines = 6                // visible body lines when the terminal is tall enough
+	createBodyMinLines   = 3                // body lines kept before dropping the gaps between sections
+	createFormMaxWidth   = 80               // widest the create/edit form grows
+	createFormMinWidth   = 10               // narrowest usable create/edit form
+	createBarWidth       = 2                // vertical bar and space before each section's value
 
-	// Create wizard steps.
+	// Create/edit form sections, in display order.
 	stepTitle    = 0
 	stepBody     = 1
 	stepPriority = 2
@@ -130,9 +134,9 @@ type Board struct {
 	deleteID    int
 	deleteTitle string
 
-	// Create wizard.
+	// Create/edit form.
 	createStatus      string // column where task will be created
-	createStep        int    // current wizard step (0=title, 1=body, 2=priority, 3=tags)
+	createStep        int    // focused form section (0=title, 1=body, 2=priority, 3=tags)
 	createPriority    int    // index into cfg.Priorities
 	createIsEdit      bool
 	createEditID      int
@@ -641,14 +645,14 @@ func (b *Board) handleCreateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if cmd, handled := b.handleCreateAttachmentKey(msg); handled {
 		return b, cmd
 	}
-	// Esc always cancels the entire wizard.
+	// Esc always cancels the entire form.
 	if msg.Type == tea.KeyEscape {
 		b.resetCreateState()
 		b.view = viewBoard
 		return b, nil
 	}
 
-	// Enter always submits the wizard (from any step).
+	// Enter always submits the form (from any section).
 	if msg.Type == tea.KeyEnter {
 		if b.createIsEdit {
 			return b.executeEdit()
@@ -656,20 +660,14 @@ func (b *Board) handleCreateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return b.executeCreate()
 	}
 
-	// Tab advances to next step.
-	if msg.String() == "tab" {
-		if b.createStep < stepCount-1 {
-			b.createStep++
-		}
+	// Tab and Shift+Tab cycle the focus through the sections.
+	switch msg.String() {
+	case keyTab:
+		b.createStep = (b.createStep + 1) % stepCount
 		b.focusCreateField()
 		return b, nil
-	}
-
-	// Shift+Tab goes back to previous step.
-	if msg.String() == keyShiftTab {
-		if b.createStep > 0 {
-			b.createStep--
-		}
+	case keyShiftTab:
+		b.createStep = (b.createStep + stepCount - 1) % stepCount
 		b.focusCreateField()
 		return b, nil
 	}
@@ -703,11 +701,11 @@ func (b *Board) handleCreateBody(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (b *Board) handleCreatePriority(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "j", keyDown:
+	case "l", keyRight, "j", keyDown:
 		if b.createPriority < len(b.cfg.Priorities)-1 {
 			b.createPriority++
 		}
-	case "k", keyUp:
+	case "h", keyLeft, "k", keyUp:
 		if b.createPriority > 0 {
 			b.createPriority--
 		}
@@ -771,15 +769,11 @@ func (b *Board) applyCreateInputLayout() {
 		return
 	}
 
-	inputWidth := b.createInputWidth("Title: ")
-	if inputWidth <= 0 {
-		return
-	}
-
-	b.createTitleInput.Width = inputWidth
-	b.createTagsInput.Width = inputWidth
+	inputWidth := b.createFormWidth() - createBarWidth
+	// Single-line inputs draw the cursor in one extra cell after the text.
+	b.createTitleInput.Width = inputWidth - 1
+	b.createTagsInput.Width = inputWidth - 1
 	b.createBodyInput.SetWidth(inputWidth)
-	b.createBodyInput.SetHeight(createBodyInputLines)
 }
 
 func (b *Board) executeCreate() (tea.Model, tea.Cmd) {
@@ -1519,6 +1513,8 @@ var (
 	claimStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("44")).Bold(true)
 
 	detailLabelStyle = lipgloss.NewStyle().Bold(true).Width(14) //nolint:mnd // label column width
+
+	createFocusStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("44"))
 
 	dialogPadY = 1
 	dialogPadX = 2
@@ -2478,40 +2474,78 @@ func (b *Board) viewCreateDialog() string {
 		headerText = fmt.Sprintf("Edit task #%d in %s", b.createEditID, b.createStatus)
 	}
 	header := lipgloss.NewStyle().Bold(true).Render(headerText)
-	stepLabel := dimStyle.Render(fmt.Sprintf("  Step %d/%d: %s",
-		b.createStep+1, stepCount, b.stepName()))
+	if !b.createInputsReady {
+		b.initCreateInputs()
+	}
+	b.applyCreateInputLayout()
 
-	var body string
-	switch b.createStep {
-	case stepTitle:
-		body = b.viewCreateTitle()
-	case stepBody:
-		body = b.viewCreateBody()
-	case stepPriority:
-		body = b.viewCreatePriority()
-	case stepTags:
-		body = b.viewCreateTagsStep()
+	// Shrink the form until it fits: first the body, then the gaps between
+	// sections, then the body again.
+	available := b.height - dialogStyle.GetVerticalFrameSize()
+	content, focusLine := b.renderCreateForm(header, createBodyInputLines, false)
+	for lines := createBodyInputLines - 1; lines >= 1 && lipgloss.Height(content) > available; lines-- {
+		content, focusLine = b.renderCreateForm(header, lines, lines < createBodyMinLines)
 	}
 
-	hint := b.createHint()
-
-	content := header + stepLabel + "\n\n" + body + "\n\n" + dimStyle.Render(hint)
-	return dialogStyle.Render(b.imageFeedback(content))
+	// On very short terminals show the part that holds the focused section.
+	if rows := strings.Split(content, "\n"); available > 0 && len(rows) > available {
+		start := min(focusLine, len(rows)-available)
+		content = strings.Join(rows[start:start+available], "\n")
+	}
+	return dialogStyle.Render(content)
 }
 
-func (b *Board) stepName() string {
-	switch b.createStep {
-	case stepTitle:
-		return "Title"
-	case stepBody:
-		return "Body"
-	case stepPriority:
-		return "Priority"
-	case stepTags:
-		return "Tags"
-	default:
-		return ""
+// renderCreateForm renders every section of the create/edit form and returns
+// the line at which the focused one starts.
+func (b *Board) renderCreateForm(header string, bodyLines int, compact bool) (string, int) {
+	b.createBodyInput.SetHeight(bodyLines)
+	if b.createStep == stepBody {
+		// The textarea scrolls to its cursor only on Update, and relative to
+		// the last rendered content. Refresh both in case its size or focus
+		// changed since the last keypress.
+		_ = b.createBodyInput.View()
+		b.createBodyInput, _ = b.createBodyInput.Update(nil)
 	}
+
+	gap := "\n\n"
+	if compact {
+		gap = "\n"
+	}
+	wrap := lipgloss.NewStyle().Width(b.createFormWidth())
+
+	content := wrap.Render(header)
+	focusLine := 0
+	for step, section := range []struct{ label, value string }{
+		stepTitle:    {"Title", b.createTitleInput.View()},
+		stepBody:     {"Body", b.createBodyInput.View()},
+		stepPriority: {"Priority", b.viewCreatePriority()},
+		stepTags:     {"Tags (comma-separated)", b.createTagsInput.View()},
+	} {
+		content += gap
+		if step == b.createStep {
+			focusLine = lipgloss.Height(content) - 1
+		}
+		content += wrap.Render(renderCreateSection(section.label, section.value, step == b.createStep))
+	}
+	content += gap + wrap.Render(b.imageFeedback(dimStyle.Render(b.createHint())))
+	return content, focusLine
+}
+
+// renderCreateSection renders a labeled form section. The focused one is marked
+// with an arrow and a thick bar so it stands out without relying on color.
+func renderCreateSection(label, value string, focused bool) string {
+	marker, bar := "  ", dimStyle.Render("│")
+	labelStyle := dimStyle
+	if focused {
+		marker, bar = "▸ ", createFocusStyle.Render("┃")
+		labelStyle = createFocusStyle
+	}
+
+	lines := []string{labelStyle.Render(marker + label)}
+	for _, line := range strings.Split(value, "\n") {
+		lines = append(lines, bar+" "+line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (b *Board) createHint() string {
@@ -2520,51 +2554,50 @@ func (b *Board) createHint() string {
 		action = "save"
 	}
 
+	// Every section uses two lines so the form does not resize on focus changes.
+	var hint string
 	switch b.createStep {
-	case stepTitle:
-		return fmt.Sprintf("ctrl+v:paste  ctrl+o:image file\ntab:next  enter:%s  esc:cancel", action)
-	case stepBody:
-		return fmt.Sprintf("ctrl+v:paste  ctrl+o:image file\ntab:next  shift+tab:back  enter:%s  esc:cancel", action)
+	case stepTitle, stepBody:
+		hint = "ctrl+v:paste  ctrl+o:image file"
 	case stepPriority:
-		return fmt.Sprintf("↑/↓:select  tab:next  shift+tab:back  enter:%s  esc:cancel", action)
+		hint = "←/→:select"
 	case stepTags:
-		return fmt.Sprintf("shift+tab:back  enter:%s  esc:cancel", action)
-	default:
-		return "esc:cancel"
+		hint = "ctrl+v:paste"
 	}
+	return hint + "\ntab:next  shift+tab:back  enter:" + action + "  esc:cancel"
 }
 
-func (b *Board) viewCreateTitle() string {
-	b.applyCreateInputLayout()
-	return b.renderLabeledCreateInput("Title: ", b.createTitleInput.View())
-}
-
-func (b *Board) viewCreateBody() string {
-	b.applyCreateInputLayout()
-	return b.renderLabeledCreateInput("Body: ", b.createBodyInput.View())
-}
-
+// viewCreatePriority renders the priorities side by side, wrapping them when
+// they do not fit in the form.
 func (b *Board) viewCreatePriority() string {
-	label := lipgloss.NewStyle().Bold(true).Render("Priority:")
-	var items []string
+	const separator = "   "
+	width := b.createFormWidth() - createBarWidth
+
+	var lines []string
 	for i, p := range b.cfg.Priorities {
-		cursor := "  "
-		if i == b.createPriority {
-			cursor = "> "
-		}
 		pStyle, ok := priorityStyles[p]
 		if !ok {
 			pStyle = dimStyle
 		}
-		items = append(items, cursor+pStyle.Render(p))
+		marker := "○ "
+		if i == b.createPriority {
+			marker = "● "
+		}
+		item := marker + pStyle.Render(truncateCells(p, width-lipgloss.Width(marker)))
+
+		last := len(lines) - 1
+		if last >= 0 && lipgloss.Width(lines[last]+separator+item) <= width {
+			lines[last] += separator + item
+		} else {
+			lines = append(lines, item)
+		}
 	}
-	return label + "\n" + strings.Join(items, "\n")
+	return strings.Join(lines, "\n")
 }
 
-func (b *Board) viewCreateTagsStep() string {
-	hint := dimStyle.Render("(comma-separated)")
-	b.applyCreateInputLayout()
-	return b.renderLabeledCreateInput("Tags: ", b.createTagsInput.View()) + "  " + hint
+// createFormWidth returns the width available inside the create/edit dialog.
+func (b *Board) createFormWidth() int {
+	return max(createFormMinWidth, min(createFormMaxWidth, b.width-createInputOverhead))
 }
 
 func (b *Board) createInputWidth(label string) int {

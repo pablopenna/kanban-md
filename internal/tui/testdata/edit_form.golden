@@ -1,0 +1,24 @@
+╭──────────────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│  Edit task #1 in backlog                                                     │
+│                                                                              │
+│    Title                                                                     │
+│  │ Task A                                                                    │
+│                                                                              │
+│  ▸ Body                                                                      │
+│  ┃ Some details                                                              │
+│  ┃                                                                           │
+│  ┃                                                                           │
+│  ┃                                                                           │
+│  ┃                                                                           │
+│                                                                              │
+│    Priority                                                                  │
+│  │ ○ low   ○ medium   ● high   ○ critical                                    │
+│                                                                              │
+│    Tags (comma-separated)                                                    │
+│  │                                                                           │
+│                                                                              │
+│  ctrl+v:paste  ctrl+o:image file                                             │
+│  tab:next  shift+tab:back  enter:save  esc:cancel                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
