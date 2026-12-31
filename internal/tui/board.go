@@ -1140,6 +1140,7 @@ func (b *Board) loadTasks() {
 	for i := range b.columns {
 		col := &b.columns[i]
 		col.scrollOff = max(0, min(col.scrollOff, len(col.tasks)-1))
+		b.fillColumn(col)
 	}
 
 	b.clampRow()
@@ -1310,6 +1311,23 @@ func (b *Board) ensureVisible() {
 			col.scrollOff = b.activeRow
 		default:
 			return // selected row is visible
+		}
+	}
+}
+
+// fillColumn scrolls a column back up while its last card would stay visible,
+// so an offset kept from a longer list (e.g. before a search filter) does not
+// hide cards above blank space.
+func (b *Board) fillColumn(col *column) {
+	w := b.columnWidth()
+	if b.narrow() {
+		w = b.width
+	}
+	for col.scrollOff > 0 {
+		col.scrollOff--
+		if col.scrollOff+b.visibleCardsForColumn(col, w) < len(col.tasks) {
+			col.scrollOff++
+			return
 		}
 	}
 }
