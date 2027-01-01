@@ -12,4 +12,4 @@ Ancestry
   └─ #2 [backlog] Backlog child
      └─ #5 [todo] Grandchild (current)
 
-esc/backspace:back  q:board  tab:relations  enter:open  e:edit
+esc/backspace:back  q:board  tab:relations  enter:open  e:edit  c:comment

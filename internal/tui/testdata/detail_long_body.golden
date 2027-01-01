@@ -37,4 +37,4 @@ Body
   Body line 27 content here                                                                                           
   Body line 28 content here                                                                                           
 
-esc/backspace:back  q:board  e:edit  j/k:scroll  g/G:top/bottom
+esc/backspace:back  q:board  e:edit  c:comment  j/k:scroll  g/G:top/bottom

@@ -82,6 +82,7 @@ Images remain after references are removed or tasks are archived.
 | Add a dependency                        | `kanban-md edit ID --add-dep DEP_ID`                             |
 | Set a parent task                       | `kanban-md edit ID --parent PARENT_ID`                           |
 | Append a note to task body              | `kanban-md edit ID --append-body "note" --timestamp`             |
+| Comment on a task, even if claimed      | `kanban-md comment ID "TEXT" --author <agent>`                   |
 | Hand off a task to review               | `kanban-md handoff ID --claim <agent> --note "…" --release`      |
 | Soft-delete with confirmation semantics | `kanban-md delete ID --yes`                                      |
 | Archive a task explicitly               | `kanban-md archive ID`                                           |
@@ -232,6 +233,16 @@ kanban-md handoff ID --claim AGENT [--note "TEXT"] [--block "REASON"] [--release
 
 Moves the task to `review`, appends a handoff note, and optionally marks it blocked and/or releases
 the claim. Use when parking work for another agent or waiting on user input. `-t` adds a timestamp.
+
+### comment
+
+```bash
+kanban-md comment ID "TEXT" [--author NAME]
+```
+
+Adds a dated comment to the `## Comments` section of the task body. It works on tasks claimed by
+someone else and leaves the claim unchanged. Use it to ask or tell something about a task you are not
+working on.
 
 ### context
 

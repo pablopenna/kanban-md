@@ -105,15 +105,22 @@ func (b *Board) taskDocument(t *task.Task, editing bool) detailDocument {
 	b.appendRelations(&doc, t, editing)
 	if editing {
 		b.appendBodyInput(&doc)
-	} else if t.Body != "" {
+		return doc
+	}
+	text, comments := task.SplitComments(t.Body)
+	if text != "" {
 		doc.lines = append(doc.lines, "", bold.Render("Body"))
-		body := strings.Split(renderMarkdown(unescapeBody(t.Body), b.width), "\n")
+		body := strings.Split(renderMarkdown(unescapeBody(text), b.width), "\n")
 		// The markdown style starts with blank lines; keep the text under its
 		// heading, where the body input shows it.
 		for len(body) > 1 && strings.TrimSpace(ansi.Strip(body[0])) == "" {
 			body = body[1:]
 		}
 		doc.lines = append(doc.lines, body...)
+	}
+	if len(comments) > 0 {
+		doc.lines = append(doc.lines, "")
+		doc.lines = append(doc.lines, commentLines(comments, b.width)...)
 	}
 	return doc
 }

@@ -7,4 +7,4 @@ Updated:        2026-01-15 10:00
 Tags:           --
 Priority:       high
 
-esc/backspace:back  q:board  e:edit
+esc/backspace:back  q:board  e:edit  c:comment
