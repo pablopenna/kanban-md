@@ -37,6 +37,7 @@ const (
 	viewCreate
 	viewDebug
 	viewSearch
+	viewComment
 )
 
 // sortFields is the ordered set of fields the board sort key cycles through.
@@ -121,6 +122,9 @@ type Board struct {
 	detailFocusID   int
 	detailHistory   []detailFrame
 	detailOriginID  int
+
+	// Comment dialog, opened from the detail view.
+	commentInput textarea.Model
 
 	// Move view.
 	moveStatuses []string
@@ -270,6 +274,9 @@ func (b *Board) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return b, nil
 	}
+	if b.view == viewComment {
+		return b.updateCommentInput(msg) // clipboard text
+	}
 	return b, nil
 }
 
@@ -301,6 +308,8 @@ func (b *Board) View() string {
 		return b.viewDebugScreen()
 	case viewSearch:
 		return b.viewBoard()
+	case viewComment:
+		return b.viewCommentDialog()
 	default:
 		return b.viewBoard()
 	}
@@ -337,6 +346,8 @@ func (b *Board) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return b.handleDebugKey(msg)
 	case viewSearch:
 		return b.handleSearchKey(msg)
+	case viewComment:
+		return b.handleCommentKey(msg)
 	}
 
 	return b, nil
@@ -930,6 +941,8 @@ func (b *Board) handleDetailKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		b.focusRelation(true)
 	case keyEnter:
 		b.openRelation(b.detailFocusID)
+	case "c":
+		b.startComment()
 	case "j", keyDown:
 		b.detailScrollOff++
 	case "k", keyUp:
@@ -2274,6 +2287,7 @@ func (b *Board) viewDetail() string {
 	if len(doc.relations) > 0 {
 		hint += "  tab:relations  enter:open"
 	}
+	hint += "  c:comment"
 	if len(lines) > viewHeight {
 		hint += "  j/k:scroll  g/G:top/bottom"
 	}
@@ -2603,7 +2617,7 @@ func (b *Board) viewHelp() string {
 		{"↓/j", "Move cursor down"},
 		{"↑/k", "Move cursor up"},
 		{"enter", "Board: show detail; details: open focused relation"},
-		{"c", "Create new task in column"},
+		{"c", "Create new task in column; in detail, add a comment"},
 		{"e", "Edit selected task (same flow as create)"},
 		{"E", "Open selected task in $VISUAL, $EDITOR, or vi"},
 		{keyCtrlV, "In title/body: paste clipboard image or text (macOS images)"},

@@ -100,9 +100,14 @@ func (b *Board) detailDocument(t *task.Task) detailDocument {
 				b.width, b.detailFocusID)
 		}
 	}
-	if t.Body != "" {
+	body, comments := task.SplitComments(t.Body)
+	if body != "" {
 		doc.lines = append(doc.lines, "")
-		doc.lines = append(doc.lines, strings.Split(renderMarkdown(unescapeBody(t.Body), b.width), "\n")...)
+		doc.lines = append(doc.lines, strings.Split(renderMarkdown(unescapeBody(body), b.width), "\n")...)
+	}
+	if len(comments) > 0 {
+		doc.lines = append(doc.lines, "")
+		doc.lines = append(doc.lines, commentLines(comments, b.width)...)
 	}
 	return doc
 }

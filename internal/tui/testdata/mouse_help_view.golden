@@ -8,7 +8,7 @@
 │  ↓/j           Move cursor down                                             │
 │  ↑/k           Move cursor up                                               │
 │  enter         Board: show detail; details: open focused relation           │
-│  c             Create new task in column                                    │
+│  c             Create new task in column; in detail, add a comment          │
 │  e             Edit selected task (same flow as create)                     │
 │  E             Open selected task in $VISUAL, $EDITOR, or vi                │
 │  ctrl+v        In title/body: paste clipboard image or text (macOS images)  │

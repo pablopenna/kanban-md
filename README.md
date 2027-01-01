@@ -453,6 +453,46 @@ kanban-md handoff ID --claim NAME [--note TEXT] [--block REASON] [-t] [--release
 | `--block` | Mark task as blocked with reason |
 | `--release` | Release claim after handoff |
 
+### `comment`
+
+Add a comment to a task.
+
+```bash
+kanban-md comment ID TEXT [--author NAME]
+kanban-md comment 3 "Waiting on API review" --author ana
+```
+
+| Flag | Description |
+|------|-------------|
+| `--author` | Name recorded as the comment's author |
+
+Comments live in a `## Comments` section at the end of the task body, oldest
+first, so you can also write or change them by hand:
+
+```markdown
+## Comments
+
+- [2027-01-01 15:04] [@pablo] Waiting on API review.
+- [@ana] Two things left:
+  - update the docs
+  - add a test
+
+  Indented paragraphs belong to the comment too.
+- A quick note with no author or date.
+```
+
+Each top-level list item is a comment. The `[date]` or `[date time]` and
+`[@author]` prefixes are optional and can go in either order; any other bracket
+is part of the text. The command adds the current local time, and indents lists
+and paragraphs for you. The section ends at the next `#` or `##` heading.
+Existing comments are never rewritten.
+
+If the text starts with `-`, put `--` before it so it is not read as a flag:
+`kanban-md comment 3 --author ana -- "- first item"`.
+
+Anyone can comment on a task, even when someone else has claimed it. The claim
+does not change.
+
 ### `delete`
 
 Soft-delete a task by moving it to `archived`. Aliases: `rm`.
@@ -552,8 +592,8 @@ kanban-md metrics [--since YYYY-MM-DD]
 ### `log`
 
 Show the activity log of board mutations. Emitted actions include `create`,
-`edit`, `move`, `delete`, `block`, `unblock`, `claim`, `release`, `handoff`, and
-TUI priority changes.
+`edit`, `move`, `delete`, `block`, `unblock`, `claim`, `release`, `handoff`,
+`comment`, and TUI priority changes.
 
 ```bash
 kanban-md log [FLAGS]
@@ -779,6 +819,7 @@ terminal-dependent; use the terminal's normal selection shortcut or omit
 | `v` | In board mode, cycle exact hierarchy levels; session-only |
 | `Tab` / `Shift+Tab` in details | Focus relations in reading order |
 | `Enter` in details | Open the focused relation |
+| `c` in details | Add a comment. `Enter` saves, `Alt+Enter` or `Ctrl+J` starts a new line, `Esc` cancels |
 | `Esc` / `Backspace` in details | Go back one navigation step |
 | `r` | Refresh board |
 | `?` | Show help |
