@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -28,19 +27,19 @@ func (b *Board) startComment() {
 	b.commentInput.ShowLineNumbers = false
 	b.commentInput.CharLimit = 0
 	b.commentInput.MaxHeight = 0
-	// Enter saves, as in the create and edit dialogs.
-	b.commentInput.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("alt+enter", "ctrl+j"))
 	b.commentInput.SetHeight(createBodyInputLines)
 	b.commentInput.Focus()
 	b.view = viewComment
 }
 
 func (b *Board) handleCommentKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch {
-	case msg.Type == tea.KeyEscape:
+	switch msg.Type {
+	case tea.KeyEscape:
 		b.closeComment()
 		return b, nil
-	case msg.Type == tea.KeyEnter && !msg.Alt:
+	case tea.KeyCtrlS, tea.KeyCtrlJ:
+		// Most terminals cannot tell Ctrl+Enter from Enter. Those that can
+		// often send it as Ctrl+J.
 		return b.saveComment()
 	}
 	return b.updateCommentInput(msg)
@@ -84,7 +83,7 @@ func (b *Board) viewCommentDialog() string {
 	title := fmt.Sprintf("Comment on task #%d", b.detailTask.ID)
 	content := wrap.Bold(true).Render(title) + "\n\n" +
 		b.commentInput.View() + "\n\n" +
-		dimStyle.Width(width).Render("enter:save  alt+enter:new line  esc:cancel")
+		dimStyle.Width(width).Render("ctrl+s:save  enter:new line  esc:cancel")
 	if b.err != nil {
 		content += "\n" + errorStyle.Width(width).Render("Error: "+b.err.Error())
 	}

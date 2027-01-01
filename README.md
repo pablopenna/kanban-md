@@ -819,7 +819,7 @@ terminal-dependent; use the terminal's normal selection shortcut or omit
 | `v` | In board mode, cycle exact hierarchy levels; session-only |
 | `Tab` / `Shift+Tab` in details | Focus relations in reading order |
 | `Enter` in details | Open the focused relation |
-| `c` in details | Add a comment. `Enter` saves, `Alt+Enter` or `Ctrl+J` starts a new line, `Esc` cancels |
+| `c` in details | Add a comment. `Enter` starts a new line, `Ctrl+S` saves, `Esc` cancels. `Ctrl+Enter` also saves in terminals that send it as `Ctrl+J` |
 | `Esc` / `Backspace` in details | Go back one navigation step |
 | `r` | Refresh board |
 | `?` | Show help |

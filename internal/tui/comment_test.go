@@ -37,12 +37,12 @@ func commentText(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Ru
 func TestCommentFromDetails(t *testing.T) {
 	b := newCommentBoard(t, strings.Repeat("Long body\n\n", 60))
 	pressComment(b, commentText("c"), commentText("First"),
-		tea.KeyMsg{Type: tea.KeyEnter, Alt: true}, commentText("- item"),
-		tea.KeyMsg{Type: tea.KeyCtrlJ}, commentText("- other"))
+		tea.KeyMsg{Type: tea.KeyEnter}, commentText("- item"),
+		tea.KeyMsg{Type: tea.KeyEnter}, commentText("- other"))
 	if b.view != viewComment || !strings.Contains(b.View(), "Comment on task #1") {
 		t.Fatalf("comment dialog not shown:\n%s", b.View())
 	}
-	pressComment(b, tea.KeyMsg{Type: tea.KeyEnter})
+	pressComment(b, tea.KeyMsg{Type: tea.KeyCtrlS})
 
 	if b.view != viewDetail || b.err != nil {
 		t.Fatalf("view = %v, err = %v; want the details", b.view, b.err)
@@ -62,7 +62,7 @@ func TestCommentFromDetails(t *testing.T) {
 func TestCommentCancelAndEmpty(t *testing.T) {
 	for name, keys := range map[string][]tea.KeyMsg{
 		"escape": {commentText("draft"), {Type: tea.KeyEscape}},
-		"empty":  {commentText("  "), {Type: tea.KeyEnter}},
+		"empty":  {{Type: tea.KeyEnter}, {Type: tea.KeyCtrlS}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newCommentBoard(t, "Body\n")
@@ -81,7 +81,7 @@ func TestCommentFailureKeepsDraft(t *testing.T) {
 	if err := os.Remove(b.detailTask.File); err != nil {
 		t.Fatal(err)
 	}
-	pressComment(b, tea.KeyMsg{Type: tea.KeyEnter})
+	pressComment(b, tea.KeyMsg{Type: tea.KeyCtrlS})
 	if b.view != viewComment || b.commentInput.Value() != "Keep this" || !strings.Contains(b.View(), "Error:") {
 		t.Fatalf("failed comment lost the draft or its error:\n%s", b.View())
 	}
